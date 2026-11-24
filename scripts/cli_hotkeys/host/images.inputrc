@@ -1,0 +1,149 @@
+# ==============================================================================
+# CLI shortcuts to paste long commands to command prompt
+# ==============================================================================
+# 1. Enable hot keys in a terminal (rerun if you edit an *.inputrc file):
+#       bind -f scripts/cli_hotkeys/host/clean.inputrc
+#       bind -f scripts/cli_hotkeys/host/enter_container.inputrc
+#       bind -f scripts/cli_hotkeys/host/example.inputrc
+#       bind -f scripts/cli_hotkeys/host/images.inputrc
+#
+#    or
+#       for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
+#
+# 2. Paste a chosen command (from below options) into the terminal prompt:
+#
+#    Image Build
+#       ctrl+x, ib0
+#       ctrl+x, ib1
+#       ctrl+x, ib2
+#       ctrl+x, ib3
+#       ctrl+x, ib4
+#
+#    Image Rebuild
+#       ctrl+x, ir0
+#       ctrl+x, ir1
+#       ctrl+x, ir2
+#       ctrl+x, ir3
+#       ctrl+x, ir4
+#
+#    Image Nuke
+#       ctrl+x, in0
+#       ctrl+x, in1
+#       ctrl+x, in2
+#       ctrl+x, in3
+#       ctrl+x, in4
+#
+#    Image Nuke All
+#       ctrl+x, ina
+#
+#    Image Prune
+#       ctrl+x, ip
+#
+# 3. Modify some parameters if need be, press Enter to run it!
+# ==============================================================================
+
+# Image Build Ubuntu
+# ctrl+x, ib0
+"\C-xib0": "make -f Makefile.host image-build GUEST_OS=ubuntu OS_VER=24.04"
+
+# ------------------------------------------------------------------------------
+
+# Image Build Void (GLIBC or MUSL)
+# ctrl+x, ib1
+#"\C-xib1": "make -f Makefile.host image-build GUEST_OS=void OS_VER=glibc"
+"\C-xib1": "make -f Makefile.host image-build GUEST_OS=void OS_VER=musl"
+
+# ------------------------------------------------------------------------------
+
+# Image Build Alpine
+# ctrl+x, ib2
+"\C-xib2": "make -f Makefile.host image-build GUEST_OS=alpine OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Build Fedora
+# ctrl+x, ib3
+"\C-xib3": "make -f Makefile.host image-build GUEST_OS=fedora OS_VER=42"
+
+# ------------------------------------------------------------------------------
+
+# Image Build Arch
+# ctrl+x, ib4
+"\C-xib4": "make -f Makefile.host image-build GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Rebuild Ubuntu
+# ctrl+x, ir0
+"\C-xir0": "make -f Makefile.host image-rebuild GUEST_OS=ubuntu OS_VER=24.04"
+
+# ------------------------------------------------------------------------------
+
+# Image Rebuild Void (GLIBC or MUSL)
+# ctrl+x, ir1
+#"\C-xir1": "make -f Makefile.host image-rebuild GUEST_OS=void OS_VER=glibc"
+"\C-xir1": "make -f Makefile.host image-rebuild GUEST_OS=void OS_VER=musl"
+
+# ------------------------------------------------------------------------------
+
+# Image Rebuild Alpine
+# ctrl+x, ir2
+"\C-xir2": "make -f Makefile.host image-rebuild GUEST_OS=alpine OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Rebuild Fedora
+# ctrl+x, ir3
+"\C-xir3": "make -f Makefile.host image-rebuild GUEST_OS=fedora OS_VER=42"
+
+# ------------------------------------------------------------------------------
+
+# Image Rebuild Arch
+# ctrl+x, ir4
+"\C-xir4": "make -f Makefile.host image-rebuild GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke Ubuntu
+# ctrl+x, in0
+"\C-xin0": "make -f Makefile.host image-nuke GUEST_OS=ubuntu OS_VER=24.04"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke Void (GLIBC or MUSL)
+# ctrl+x, in1
+#"\C-xin1": "make -f Makefile.host image-nuke GUEST_OS=void OS_VER=glibc"
+"\C-xin1": "make -f Makefile.host image-nuke GUEST_OS=void OS_VER=musl"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke Alpine
+# ctrl+x, in2
+"\C-xin2": "make -f Makefile.host image-nuke GUEST_OS=alpine OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke Fedora
+# ctrl+x, in3
+"\C-xin3": "make -f Makefile.host image-nuke GUEST_OS=fedora OS_VER=42"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke Arch
+# ctrl+x, in4
+"\C-xin4": "make -f Makefile.host image-nuke GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Image Nuke All
+# ctrl+x, ina
+"\C-xina": "make -f Makefile.host image-nuke-all"
+
+# ------------------------------------------------------------------------------
+
+# Image Prune
+# ctrl+x, ip
+# Prune Docker/Podman images
+"\C-xip": "make -f Makefile.host image-prune"
+
+# ------------------------------------------------------------------------------

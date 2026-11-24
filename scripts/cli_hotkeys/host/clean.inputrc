@@ -1,0 +1,192 @@
+# ==============================================================================
+# CLI shortcuts to paste long commands to command prompt
+# ==============================================================================
+# 1. Enable hot keys in a terminal (rerun if you edit an *.inputrc file):
+#       bind -f scripts/cli_hotkeys/host/clean.inputrc
+#       bind -f scripts/cli_hotkeys/host/enter_container.inputrc
+#       bind -f scripts/cli_hotkeys/host/example.inputrc
+#       bind -f scripts/cli_hotkeys/host/images.inputrc
+#
+#    or
+#       for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
+#
+# 2. Paste a chosen command (from below options) into the terminal prompt:
+#
+#    Clean (not Expunge, not Deps)
+#       ctrl+x, c0
+#       ctrl+x, c1
+#       ctrl+x, c2
+#       ctrl+x, c3
+#       ctrl+x, c4
+#       ctrl+x, c5
+#
+#    Clean & Expunge (not Deps)
+#       ctrl+x, ce0
+#       ctrl+x, ce1
+#       ctrl+x, ce2
+#       ctrl+x, ce3
+#       ctrl+x, ce4
+#       ctrl+x, ce5
+#
+#    Clean & Deps (not Expunge)
+#       ctrl+x, cd0
+#       ctrl+x, cd1
+#       ctrl+x, cd2
+#       ctrl+x, cd3
+#       ctrl+x, cd4
+#       ctrl+x, cd5
+#
+#    Clean & Expunge & Deps
+#       ctrl+x, ced0
+#       ctrl+x, ced1
+#       ctrl+x, ced2
+#       ctrl+x, ced3
+#       ctrl+x, ced4
+#       ctrl+x, ced5
+#
+# 3. Modify some parameters if need be, press Enter to run it!
+# ==============================================================================
+
+# Clean
+# ctrl+x, c0
+"\C-xc0": "make -f Makefile.host clean"
+
+# ------------------------------------------------------------------------------
+
+# Clean Host
+# ctrl+x, c1
+"\C-xc1": "make -f Makefile.host clean host"
+
+# ------------------------------------------------------------------------------
+
+# Clean Guest
+# ctrl+x, c2
+"\C-xc2": "make -f Makefile.host clean guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Guest-All
+# ctrl+x, c3
+"\C-xc3": "make -f Makefile.host clean guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Host Guest
+# ctrl+x, c4
+"\C-xc4": "make -f Makefile.host clean host guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Host Guest-All
+# ctrl+x, c5
+"\C-xc5": "make -f Makefile.host clean host guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge
+# ctrl+x, ce0
+"\C-xce0": "make -f Makefile.host clean-expunge"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Host
+# ctrl+x, ce1
+"\C-xce1": "make -f Makefile.host clean-expunge host"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Guest
+# ctrl+x, ce2
+"\C-xce2": "make -f Makefile.host clean-expunge guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Guest-All
+# ctrl+x, ce3
+"\C-xce3": "make -f Makefile.host clean-expunge guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Host Guest
+# ctrl+x, ce4
+"\C-xce4": "make -f Makefile.host clean-expunge host guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Host Guest-All
+# ctrl+x, ce5
+"\C-xce5": "make -f Makefile.host clean-expunge host guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps
+# ctrl+x, cd0
+"\C-xcd0": "make -f Makefile.host clean-deps"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Host
+# ctrl+x, cd1
+"\C-xcd1": "make -f Makefile.host clean-deps host"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Guest
+# ctrl+x, cd2
+"\C-xcd2": "make -f Makefile.host clean-deps guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Guest-All
+# ctrl+x, cd3
+"\C-xcd3": "make -f Makefile.host clean-deps guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Host Guest
+# ctrl+x, cd4
+"\C-xcd4": "make -f Makefile.host clean-deps host guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Host Guest-All
+# ctrl+x, cd5
+"\C-xcd5": "make -f Makefile.host clean-deps host guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps
+# ctrl+x, ced0
+"\C-xced0": "make -f Makefile.host clean-expunge-deps"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Host
+# ctrl+x, ced1
+"\C-xced1": "make -f Makefile.host clean-expunge-deps host"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Guest
+# ctrl+x, ced2
+"\C-xced2": "make -f Makefile.host clean-expunge-deps guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Guest-All
+# ctrl+x, ced3
+"\C-xced3": "make -f Makefile.host clean-expunge-deps guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Host Guest
+# ctrl+x, ced4
+"\C-xced4": "make -f Makefile.host clean-expunge-deps host guest"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Host Guest-All
+# ctrl+x, ced5
+"\C-xced5": "make -f Makefile.host clean-expunge-deps host guest-all"
+
+# ------------------------------------------------------------------------------

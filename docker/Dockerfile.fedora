@@ -1,0 +1,148 @@
+# ==========================================
+# STAGE 1: Compilation Sandbox (lightweight builder without heavy cross-compilers)
+# ==========================================
+ARG BASE_IMAGE=fedora:42
+FROM ${BASE_IMAGE} AS light-builder-without-cross-compilers
+
+# Base Development Tooling
+RUN dnf clean all && dnf update -y && \
+    dnf install -y --nodocs --setopt=install_weak_deps=False \
+    clang \
+    clang-tools-extra \
+    compiler-rt \
+    gcc \
+    gcc-c++ \
+    cppcheck \
+    valgrind \
+    gdb \
+    lldb \
+    make \
+    cmake \
+    ccache \
+    ninja-build \
+    curl \
+    git \
+    bash-completion \
+    tree \
+    ca-certificates \
+    python3-pip \
+    python3-devel \
+    && pip3 install --no-cache-dir --break-system-packages pre-commit cmake-format \
+    && dnf clean all
+
+# Install Bazel 9 via Bazelisk
+ARG BAZELISK_VERSION=v1.21.0
+RUN curl -sSL -o /usr/local/bin/bazel \
+    https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64 && \
+    chmod +x /usr/local/bin/bazel
+
+# Extra user-specific packages for development image
+COPY docker/config/extra.builder.fedora /tmp/extra.builder.fedora
+RUN set -e; \
+    if [ -s /tmp/extra.builder.fedora ]; then \
+        echo "[info] Installing extra build packages from extra.builder.fedora"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.builder.fedora | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            dnf update -y && \
+            dnf install -y --nodocs --setopt=install_weak_deps=False $PKGS && \
+            dnf clean all; \
+        else \
+            echo "[info] extra.builder.fedora had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.builder.fedora is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.builder.fedora 2>/dev/null  # Clean up transient files needed only during image build!
+
+# Create non-root developer user matching host UID/GID (Kept for Docker compatibility)
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    # Dynamically find if ANY user already owns the target UID and purge them to prevent permission lockouts
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    # Safely create standard developer workspace token user
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /home/developer/.bashrc
+
+WORKDIR /workspace/harness
+USER developer
+
+# ==============================================================================
+# STAGE 2: CROSS-COMPILATION EXTENSION (Heavy Layer)
+# ==============================================================================
+# This stage inherits everything from light-builder-without-cross-compilers (user, workdir, bazel) and adds cross-compilers
+FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
+USER root
+RUN dnf install -y --nodocs --setopt=install_weak_deps=False \
+    arm-none-eabi-gcc-cs \
+    arm-none-eabi-gcc-cs-c++ \
+    arm-none-eabi-newlib \
+    libasan \
+    libubsan \
+    libtsan \
+    qemu-user-static \
+    && dnf clean all
+
+USER developer
+
+# ==========================================
+# STAGE 3: MINIMAL PRODUCTION RUNTIME
+# ==========================================
+FROM ${BASE_IMAGE} AS runtime
+
+RUN dnf clean all && dnf update -y && \
+    dnf install -y --nodocs --setopt=install_weak_deps=False \
+    ca-certificates \
+    libstdc++ \
+    bash-completion \
+    && dnf clean all
+
+# Extra user-specific packages for runtime image
+COPY docker/config/extra.runtime.fedora /tmp/extra.runtime.fedora
+RUN set -e; \
+    if [ -s /tmp/extra.runtime.fedora ]; then \
+        echo "[info] Installing extra build packages from extra.runtime.fedora"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.runtime.fedora | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            dnf update -y && \
+            dnf install -y --nodocs --setopt=install_weak_deps=False $PKGS && \
+            dnf clean all; \
+        else \
+            echo "[info] extra.runtime.fedora had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.runtime.fedora is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.runtime.fedora 2>/dev/null  # Clean up transient files needed only during image build!
+
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    # Dynamically find if ANY user already owns the target UID and purge them to prevent permission lockouts
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    # Safely create standard developer workspace token user
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;35m\][guest-prod]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc
+
+WORKDIR /app
+USER developer

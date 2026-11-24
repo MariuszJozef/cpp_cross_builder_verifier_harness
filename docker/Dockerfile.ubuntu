@@ -1,0 +1,173 @@
+# ==========================================
+# STAGE 1: Compilation Sandbox (lightweight builder without heavy cross-compilers)
+# ==========================================
+ARG BASE_IMAGE=ubuntu:24.04
+FROM ${BASE_IMAGE} AS light-builder-without-cross-compilers
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install core build toolchains, analysis tools, and utilities
+RUN apt-get clean && apt-get update && \
+    apt-get install -y --no-install-recommends \
+    build-essential \
+    clang \
+    clang-format \
+    clang-tidy \
+    libclang-rt-dev \
+    g++ \
+    cppcheck \
+    valgrind \
+    gdb \
+    lldb \
+    make \
+    cmake \
+    ccache \
+    ninja-build \
+    curl \
+    git \
+    bash-completion \
+    tree \
+    ca-certificates \
+    python3-pip python3-dev \
+    && pip3 install --no-cache-dir --break-system-packages pre-commit cmake-format \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Bazel 9 via Bazelisk
+ARG BAZELISK_VERSION=v1.21.0
+RUN curl -sSL -o /usr/local/bin/bazel \
+    https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64 && \
+    chmod +x /usr/local/bin/bazel
+
+# Extra user-specific packages for development image
+COPY docker/config/extra.builder.ubuntu /tmp/extra.builder.ubuntu
+RUN set -e; \
+    if [ -s /tmp/extra.builder.ubuntu ]; then \
+        echo "[info] Installing extra build packages from extra.builder.ubuntu"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.builder.ubuntu | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            apt-get update && \
+            apt-get install -y --no-install-recommends $PKGS && \
+            apt-get clean && \
+            rm -rf /var/lib/apt/lists/*; \
+        else \
+            echo "[info] extra.builder.ubuntu had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.builder.ubuntu is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.builder.ubuntu 2>/dev/null  # Clean up transient files needed only during image build!
+
+# Create non-root developer user matching host UID/GID
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        if [ ! -f /var/mail/ubuntu ]; then \
+            mkdir -p /var/mail && touch /var/mail/ubuntu && chown ubuntu /var/mail/ubuntu; \
+        fi; \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /home/developer/.bashrc
+
+WORKDIR /workspace/harness
+
+# Default non-root user
+USER developer
+
+# ==============================================================================
+# STAGE 2: CROSS-COMPILATION EXTENSION (Heavy Layer)
+# ==============================================================================
+FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
+USER root
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    gcc-aarch64-linux-gnu \
+    g++-aarch64-linux-gnu \
+    gcc-arm-linux-gnueabihf \
+    g++-arm-linux-gnueabihf \
+    gcc-arm-none-eabi \
+    gcc-riscv64-linux-gnu \
+    g++-riscv64-linux-gnu \
+    libasan8-arm64-cross \
+    libubsan1-arm64-cross \
+    libasan8-armhf-cross \
+    libubsan1-armhf-cross \
+    llvm \
+    lld \
+    qemu-user-static \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    libnewlib-arm-none-eabi \
+    libstdc++-arm-none-eabi-newlib \
+    && find /usr/lib/arm-none-eabi/newlib -mindepth 2 -maxdepth 3 -type d \
+        ! -path "*/v7e-m*" ! -path "*/include*" -exec rm -rf {} + 2>/dev/null || true \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+USER developer
+
+# ==========================================
+# STAGE 3: MINIMAL PRODUCTION RUNTIME
+# ==========================================
+FROM ${BASE_IMAGE} AS runtime
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get clean && apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libstdc++6 \
+    bash-completion \
+    && rm -rf /var/lib/apt/lists/*
+
+# Extra user-specific packages for runtime image
+COPY docker/config/extra.runtime.ubuntu /tmp/extra.runtime.ubuntu
+RUN set -e; \
+    if [ -s /tmp/extra.runtime.ubuntu ]; then \
+        echo "[info] Installing extra build packages from extra.runtime.ubuntu"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.runtime.ubuntu | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            apt-get update && \
+            apt-get install -y --no-install-recommends $PKGS && \
+            apt-get clean && \
+            rm -rf /var/lib/apt/lists/*; \
+        else \
+            echo "[info] extra.runtime.ubuntu had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.runtime.ubuntu is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.runtime.ubuntu 2>/dev/null  # Clean up transient files needed only during image build!
+
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        if [ ! -f /var/mail/ubuntu ]; then \
+            mkdir -p /var/mail && touch /var/mail/ubuntu && chown ubuntu /var/mail/ubuntu; \
+        fi; \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;35m\][guest-prod]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc
+
+WORKDIR /app
+USER developer

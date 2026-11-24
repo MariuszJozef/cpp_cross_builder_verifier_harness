@@ -1,0 +1,28 @@
+# ==============================================================================
+# CLI shortcuts to paste long commands to command prompt
+# ==============================================================================
+# 1. Enable hot keys in a terminal (rerun if you edit an *.inputrc file):
+#       bind -f scripts/cli_hotkeys/guest_interactive/example.inputrc
+#       bind -f scripts/cli_hotkeys/guest_interactive/clean.inputrc
+#
+#    or
+#       for f in scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
+#
+# 2. Paste a chosen command (from below options) into the terminal prompt:
+#       ctrl+x, c0
+#       ctrl+x, c1
+#       ctrl+x, c2
+#       ctrl+x, c3
+#
+# 3. Modify some parameters if need be, press Enter to run it!
+# ==============================================================================
+
+# ctrl+x, c0
+"\C-xc0": "make -f Makefile.guest clean-expunge-deps"
+
+# ------------------------------------------------------------------------------
+
+# ctrl+x, c1
+"\C-xc1": "make -f Makefile.guest clean-expunge guest-all"
+
+# ------------------------------------------------------------------------------

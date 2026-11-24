@@ -1,0 +1,145 @@
+# ==========================================
+# STAGE 1: Compilation Sandbox (Alpine Linux + musl libc)
+# ==========================================
+ARG BASE_IMAGE=alpine:3.21
+FROM ${BASE_IMAGE} AS light-builder-without-cross-compilers
+
+# Install core build toolchains, analysis tools, and utilities
+RUN apk update && apk add --no-cache \
+    build-base \
+    gcc \
+    g++ \
+    clang \
+    clang-extra-tools \
+    compiler-rt \
+    lld \
+    llvm \
+    cppcheck \
+    valgrind \
+    gdb \
+    make \
+    cmake \
+    ccache \
+    ninja \
+    curl \
+    git \
+    bash \
+    bash-completion \
+    tree \
+    ca-certificates \
+    shadow \
+    python3 \
+    py3-pip \
+    && pip3 install --no-cache-dir --break-system-packages pre-commit cmake-format \
+    && rm -rf /var/cache/apk/*
+
+# Install Bazel via Bazelisk (works on Alpine with gcompat or native musl dynamic linker)
+ARG BAZELISK_VERSION=v1.21.0
+RUN apk add --no-cache gcompat libstdc++ && \
+    curl -sSL -o /usr/local/bin/bazel \
+    https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64 && \
+    chmod +x /usr/local/bin/bazel && \
+    rm -rf /var/cache/apk/*
+
+# Extra user-specific packages for development image
+COPY docker/config/extra.builder.alpine /tmp/extra.builder.alpine
+RUN set -e; \
+    if [ -s /tmp/extra.builder.alpine ]; then \
+        echo "[info] Installing extra build packages from extra.builder.alpine"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.builder.alpine | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            apk update && \
+            apk add --no-cache $PKGS && \
+            rm -rf /var/cache/apk/*; \
+        else \
+            echo "[info] extra.builder.alpine had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.builder.alpine is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.builder.alpine 2>/dev/null
+
+# Create non-root developer user matching host UID/GID
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    EXISTING_USER="$(getent passwd ${UID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    groupadd -g ${GID} developer && useradd -m -s /bin/bash -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /home/developer/.bashrc
+
+WORKDIR /workspace/harness
+USER developer
+
+# ==============================================================================
+# STAGE 2: BARE-METAL ARM EXTENSION (Cortex-M support on Alpine)
+# ==============================================================================
+FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
+USER root
+RUN apk update && apk add --no-cache \
+    gcc-arm-none-eabi \
+    newlib-arm-none-eabi \
+    && rm -rf /var/cache/apk/*
+
+USER developer
+
+# ==========================================
+# STAGE 3: MINIMAL PRODUCTION RUNTIME
+# ==========================================
+FROM ${BASE_IMAGE} AS runtime
+
+RUN apk update && apk add --no-cache \
+    ca-certificates \
+    libstdc++ \
+    libgcc \
+    bash \
+    bash-completion \
+    shadow \
+    && rm -rf /var/cache/apk/*
+
+# Extra user-specific packages for runtime image
+COPY docker/config/extra.runtime.alpine /tmp/extra.runtime.alpine
+RUN set -e; \
+    if [ -s /tmp/extra.runtime.alpine ]; then \
+        echo "[info] Installing extra runtime packages from extra.runtime.alpine"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.runtime.alpine | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            apk update && \
+            apk add --no-cache $PKGS && \
+            rm -rf /var/cache/apk/*; \
+        else \
+            echo "[info] extra.runtime.alpine had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.runtime.alpine is empty; skipping extra runtime packages"; \
+    fi; \
+    rm -f /tmp/extra.runtime.alpine 2>/dev/null
+
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    EXISTING_USER="$(getent passwd ${UID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    groupadd -g ${GID} developer && useradd -m -s /bin/bash -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;35m\][guest-prod]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc
+
+WORKDIR /app
+USER developer

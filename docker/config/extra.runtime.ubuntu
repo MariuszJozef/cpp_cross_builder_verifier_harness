@@ -1,0 +1,16 @@
+# Libraries required ONLY to execute the final binary (e.g., shared objects)
+############################################################################
+# KEEP this file (even empty) to avoid Dockerfile edits that bust the cache!
+############################################################################
+# Optional per-project extra RUNTIME packages
+#
+# ONE PER LINE package lists
+# NO BACKSLASHES \
+# NO TRAILING COMMENTS on the same line
+#
+# Blank lines and comments starting with # are OK (they are filtered out in Dokerfile)
+#
+# Runtime‑only shared libs for running your app (e.g., libgtk-3-0, Qt runtime packages, audio libs)
+#===========================================================================
+# libsqlite3-0
+tree

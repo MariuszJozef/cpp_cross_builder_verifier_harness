@@ -1,0 +1,51 @@
+# ==============================================================================
+# CLI shortcuts to paste long commands to command prompt
+# ==============================================================================
+# 1. Enable hot keys in a terminal (rerun if you edit an *.inputrc file):
+#       bind -f scripts/cli_hotkeys/host/clean.inputrc
+#       bind -f scripts/cli_hotkeys/host/enter_container.inputrc
+#       bind -f scripts/cli_hotkeys/host/example.inputrc
+#       bind -f scripts/cli_hotkeys/host/images.inputrc
+#
+#    or
+#       for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
+#
+# 2. Paste a chosen command (from below options) into the terminal prompt:
+#       ctrl+x, 0
+#       ctrl+x, 1
+#       ctrl+x, 2
+#       ctrl+x, 3
+#       ctrl+x, 4
+#
+# 3. Modify some parameters if need be, press Enter to run it!
+# ==============================================================================
+
+# Run a meta test whose name contains 'nuke'
+# ctrl+x, 0
+"\C-x0": ".venv/bin/pytest tests/meta/test_orchestrator.py -xvs -k 'nuke'"
+
+# ------------------------------------------------------------------------------
+
+# Run a meta test whose name does not contain 'nuke'
+# ctrl+x, 1
+"\C-x1": ".venv/bin/pytest tests/meta/test_orchestrator.py -xvs -k 'not nuke'"
+
+# ------------------------------------------------------------------------------
+
+# Run the main program on host for the given compilation configuration
+# ctrl+x, 2
+"\C-x2": "make -f Makefile.host host-run BUILD_SYSTEM=make COMPILER=gcc CPP_VER=17 BUILD_TYPE=Debug"
+
+# ------------------------------------------------------------------------------
+
+# Run the main program in an ephemeral guest container (default GUEST_OS and OS_VER) for the given compilation configuration
+# ctrl+x, 3
+"\C-x3": "make -f Makefile.host guest-run-dev BUILD_SYSTEM=cmake COMPILER=gcc CPP_VER=20 BUILD_TYPE=Debug"
+
+# ------------------------------------------------------------------------------
+
+# Test the main program in an ephemeral guest container (specific GUEST_OS and OS_VER) for the given compilation configuration
+# ctrl+x, 4
+"\C-x4": "make -f Makefile.host guest-test BUILD_SYSTEM=bazel COMPILER=clang CPP_VER=23 BUILD_TYPE=Release OPT_LEVEL=3 GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------

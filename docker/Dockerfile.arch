@@ -1,0 +1,135 @@
+# ==============================================================================
+# STAGE 1: Compilation Sandbox (lightweight builder without heavy cross-compilers)
+# ==============================================================================
+ARG BASE_IMAGE=archlinux:latest
+FROM ${BASE_IMAGE} AS light-builder-without-cross-compilers
+
+# Base Development Tooling and Multi-Compiler Packages
+RUN pacman -Syu --noconfirm && pacman -S --noconfirm \
+    base-devel \
+    clang \
+    compiler-rt \
+    cppcheck \
+    valgrind \
+    gdb \
+    lldb \
+    cmake \
+    ccache \
+    ninja \
+    curl \
+    git \
+    bash-completion \
+    tree \
+    ca-certificates \
+    python-pip \
+    && pip3 install --no-cache-dir --break-system-packages pre-commit cmake-format \
+    && pacman -Scc --noconfirm
+
+# Install Bazel 9 via Bazelisk
+ARG BAZELISK_VERSION=v1.21.0
+RUN curl -sSL -o /usr/local/bin/bazel \
+    https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64 && \
+    chmod +x /usr/local/bin/bazel
+
+# Extra user-specific packages for development image
+COPY docker/config/extra.builder.arch /tmp/extra.builder.arch
+RUN set -e; \
+    if [ -s /tmp/extra.builder.arch ]; then \
+        echo "[info] Installing extra build packages from extra.builder.arch"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.builder.arch | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            pacman -Syu --noconfirm && \
+            pacman -S --noconfirm $PKGS && \
+            pacman -Scc --noconfirm; \
+        else \
+            echo "[info] extra.builder.arch had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.builder.arch is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.builder.arch 2>/dev/null
+
+# 4. Create non-root developer user matching host UID/GID
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    # Dynamically find if ANY user already owns the target UID and purge them to prevent permission lockouts
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    # Safely create standard developer workspace token user
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /home/developer/.bashrc
+
+WORKDIR /workspace/harness
+USER developer
+
+# ==============================================================================
+# STAGE 2: CROSS-COMPILATION EXTENSION (Heavy Layer)
+# ==============================================================================
+FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
+USER root
+RUN pacman -Syu --noconfirm && pacman -S --noconfirm \
+    arm-none-eabi-gcc \
+    arm-none-eabi-newlib \
+    qemu-user-static \
+    && pacman -Scc --noconfirm
+
+USER developer
+
+# ==============================================================================
+# STAGE 3: MINIMAL PRODUCTION RUNTIME (Thin Deployment Image)
+# ==============================================================================
+FROM ${BASE_IMAGE} AS runtime
+RUN pacman -Syu --noconfirm && pacman -S --noconfirm \
+    ca-certificates \
+    bash-completion \
+    && pacman -Scc --noconfirm
+
+# Extra user-specific packages for runtime image
+COPY docker/config/extra.runtime.arch /tmp/extra.runtime.arch
+RUN set -e; \
+    if [ -s /tmp/extra.runtime.arch ]; then \
+        echo "[info] Installing extra build packages from extra.runtime.arch"; \
+        PKGS="$(grep -Ev '^\s*(#|$)' /tmp/extra.runtime.arch | sed 's/\r$//' | xargs)"; \
+        if [ -n "$PKGS" ]; then \
+            pacman -Syu --noconfirm && \
+            pacman -S --noconfirm $PKGS && \
+            pacman -Scc --noconfirm; \
+        else \
+            echo "[info] extra.runtime.arch had no effective packages after filtering"; \
+        fi; \
+    else \
+        echo "[info] extra.runtime.arch is empty; skipping extra build packages"; \
+    fi; \
+    rm -f /tmp/extra.runtime.arch 2>/dev/null  # Clean up transient files needed only during image build!
+
+ARG UID=1000
+ARG GID=1000
+RUN set -e; \
+    # Dynamically find if ANY user already owns the target UID and purge them to prevent permission lockouts
+    EXISTING_USER="$(id -nu ${UID} 2>/dev/null || true)"; \
+    if [ -n "$EXISTING_USER" ]; then \
+        userdel -r "$EXISTING_USER" 2>/dev/null || true; \
+    fi; \
+    EXISTING_GROUP="$(getent group ${GID} | cut -d: -f1 || true)"; \
+    if [ -n "$EXISTING_GROUP" ]; then \
+        groupdel "$EXISTING_GROUP" 2>/dev/null || true; \
+    fi; \
+    # Safely create standard developer workspace token user
+    groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
+    && echo 'export PS1="\[\033[1;35m\][guest-prod]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
+        >> /home/developer/.bashrc
+
+WORKDIR /app
+USER developer

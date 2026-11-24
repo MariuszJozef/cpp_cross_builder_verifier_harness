@@ -1,0 +1,63 @@
+# Force C++20 across ALL first-party targets AND external 3rd-party dependencies
+# Force the toolchain layer itself to choose C++20 over its default C++17 template
+# Force C++20 globally across all compilers and dependencies natively
+build --conlyopt=-std=c11
+build --host_conlyopt=-std=c11
+build --cxxopt=-std=c++20
+build --host_cxxopt=-std=c++20
+
+# ==============================================================================
+# LIGHTWEIGHT OPTIMIZATIONS (No Java, No Bloat)
+# ==============================================================================
+common --enable_bzlmod
+build --spawn_strategy=local
+build --watchfs=false
+build --strict_system_includes
+
+# Mute convenience symlink warnings specifically when active inside the container environments
+build:container --symlink_prefix=/tmp/symlinks/bazel-
+
+# Prevent the Bazel server from shutting down for 3 hours and losing the memory cache
+startup --max_idle_secs=10800
+# Tells Bazel not to download or generate Java-specific bytecaches/rules
+# build --noexperimental_google_legacy_api
+# Cache repository rule evaluations strictly
+build --experimental_repository_cache_hardlinks
+
+# ==============================================================================
+# Pin environment variables across build/run boundaries to keep the analysis graph stable.
+# This prevents Bazel from unnecessarily throwing away its analysis cache on consecutive runs.
+# ==============================================================================
+build   --action_env=_SYNOPSIS_FIRED=true
+run     --action_env=_SYNOPSIS_FIRED=true
+test    --action_env=_SYNOPSIS_FIRED=true
+
+build   --action_env=_WARN_FIRED=true
+run     --action_env=_WARN_FIRED=true
+test    --action_env=_WARN_FIRED=true
+
+build   --action_env=_IS_EPHEMERAL=true
+run     --action_env=_IS_EPHEMERAL=true
+test    --action_env=_IS_EPHEMERAL=true
+
+build   --action_env=ARTIFACT_DIR
+run     --action_env=ARTIFACT_DIR
+test    --action_env=ARTIFACT_DIR
+
+build   --action_env=PATH
+run     --action_env=PATH
+test    --action_env=PATH
+
+# --- Unified Clang Override Configuration Profile ---
+# Bypass tracking verification errors when headers look back up into custom /tmp/ multi-compiler third-party cache roots
+build:clang_override --copt=-Wno-macro-redefined
+build:clang_override --host_copt=-Wno-macro-redefined
+
+# Prevents the compiler from crashing when flags.mk macro bindings handshake with Bazel's internal platform configurations.
+build:clang_override --features=-no_absolute_include_checking
+build:clang_override --features=-no_dot_dot_inclusion_checking
+
+# Suppresses non-standard header noise when Clang processes external, pre-C++20 legacy sub-components
+# Defuse the internal Clang nullability extension errors inside third-party headers
+build:clang_override --copt=-Wno-nullability-extension
+build:clang_override --host_copt=-Wno-nullability-extension

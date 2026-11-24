@@ -1,0 +1,279 @@
+SHELL := /bin/bash
+MAKEFLAGS += --no-print-directory
+
+include mk/config/settings.mk
+include mk/config/sources.mk
+include mk/rules/layout.mk
+include mk/rules/orchestration.mk
+include mk/rules/common.mk
+include mk/builders/flags.mk
+
+ifeq ($(BUILD_SYSTEM),cmake)
+    include mk/builders/cmake.mk
+else ifeq ($(BUILD_SYSTEM),bazel)
+    include mk/builders/bazel.mk
+endif
+
+include mk/builders/analyser.mk
+# include mk/verification/verify.mk
+
+.PHONY: help host-build host-run .host-build-dispatch .host-run-dispatch
+
+.DEFAULT_GOAL := help
+
+help:
+	@echo "C++ Cross-Builder and Verifier Harness -- Host Orchestration Interface"
+	@echo "================================================================="
+	@echo "Usage: make -f Makefile.host [target] [OPTIONS...]"
+	@echo ""
+	@echo "Configuration Parameters (Override via CLI, e.g., COMPILER=clang):"
+	@echo "  BUILD_SYSTEM         cmake | bazel              (default: $(BUILD_SYSTEM))"
+	@echo "  COMPILER             gcc | clang                (default: $(COMPILER))"
+	@echo "  CPP_VER              17 | 20 | 2a | 23          (default: $(CPP_VER))"
+	@echo "  BUILD_TYPE           debug | release            (default: $(BUILD_TYPE))"
+	@echo "  OPT_LEVEL            0, 1, 2, 3                 (default: $(OPT_LEVEL))"
+	@echo "  SANITIZER            none | asan/ubsan |tsan    (default: none)"
+	@echo "                         * asan: AddressSanitizer (ASan + UBSan + LSan)"
+	@echo "                         * tsan: ThreadSanitizer  (TSan)"
+	@echo "  GUEST_OS [OS_VER]    ubuntu [22.04, 24.04]      (default: $(GUEST_OS) [$(OS_VER)])"
+	@echo "                         void [glibc, musl]"
+	@echo "                         alpine [3.20, 3.21, latest]"
+	@echo "                         fedora [42, 43]"
+	@echo "                         arch [latest]"
+	@echo "  MISRA                true | false               (default: $(MISRA), Cppcheck only)"
+	@echo "  SPARE_PROCS          0, 1, 2, 3, etc            (default: $(SPARE_PROCS), ...)"
+	@echo "  FORCE_NPROCS_EQ_1    true | false               (default: $(FORCE_NPROCS_EQ_1), locks NPROCS=1)"
+	@echo '  CMAKE_GENERATOR      "Ninja", etc.              (default: $(CMAKE_GENERATOR), CMake only)'
+	@echo "  CTEST_NOT_GTEST      true | false               (default: $(CTEST_NOT_GTEST), CMake only)"
+	@echo ""
+	@echo "Primary Execution Targets:"
+	@echo "  host-build           Compile source targets natively on host machine"
+	@echo "  host-run             Execute main binary natively on host machine"
+	@echo "  host-test            Run test suite natively on host machine (CMake uses CTest, set CTEST_NOT_GTEST=false for GTest)"
+	@echo ""
+	@echo "Ephemeral Sandbox Container Drivers:"
+	@echo "  guest-build          Invoke compilation worker to project binaries back to host"
+	@echo "  guest-run-dev        Compile, sync files, and execute app inside dev container"
+	@echo "  guest-run-prod       Verify production context stamps and execute inside minimal runtime"
+	@echo "  guest-run-memcheck   ..."
+	@echo "  guest-run-asan       ..."
+	@echo "  guest-run-tsan       ..."
+	@echo ""
+
+# ==============================================================================
+# Build and Execution Dispatcher on Host
+# ==============================================================================
+# This rule is skipped on a hot pass; it runs ONLY if a source file in SRC_DIRS has changed
+$(STAMP_FILE_HOST): $(shell find $(SRC_DIRS) -type f 2>/dev/null) | .synopsis
+	@$(MAKE) -f Makefile.host .host-build-dispatch
+	@$(MAKE) -f Makefile.host .copy-build-artifacts
+	@$(call touch-compilation-config, $@)
+
+host-build: $(STAMP_FILE_HOST)
+
+host-run: host-build .host-run-dispatch
+	@$(MAKE) -f Makefile.host .copy-runtime-artifacts
+
+.host-build-dispatch: | $(ARTIFACT_BIN) $(ARTIFACT_LIB)
+	@# If this block executes, it means source files changed
+	$(banner-host-build)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.host .cmake-build $(MAKE_ARGS_HOST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.host .bazel-build $(MAKE_ARGS_HOST)
+endif
+
+.host-run-dispatch: | $(ARTIFACT_RUN)
+	$(banner-host-run)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.host .cmake-run $(MAKE_ARGS_HOST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.host .bazel-run $(MAKE_ARGS_HOST)
+endif
+
+.PHONY: host-unit host-integration host-test
+
+host-unit: host-build
+	$(call banner-host-test,unit)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.host .cmake-unit $(MAKE_ARGS_HOST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.host .bazel-unit $(MAKE_ARGS_HOST)
+endif
+
+host-integration: host-build
+	$(call banner-host-test,integration)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.host .cmake-integration $(MAKE_ARGS_HOST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.host .bazel-integration $(MAKE_ARGS_HOST)
+endif
+
+host-test: host-build
+	$(call banner-host-test,test)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.host .cmake-test $(MAKE_ARGS_HOST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.host .bazel-test $(MAKE_ARGS_HOST)
+endif
+
+VALGRIND_HOST_SUBTARGETS := \
+	host-run-memcheck-cachegrind \
+	host-run-memcheck-callgrind \
+	host-run-memcheck-helgrind \
+	host-run-memcheck-massif
+
+.PHONY: host-run-memcheck $(VALGRIND_HOST_SUBTARGETS)
+
+host-run-memcheck:		SANITIZER := mem
+host-run-memcheck-%:	SANITIZER := mem
+
+host-run-memcheck: | .synopsis
+	$(banner-host-memcheck)
+	@$(MAKE) -f Makefile.host .host-run-memcheck $(MAKE_ARGS_HOST) VALGRIND_TOOL=leakcheck
+
+$(VALGRIND_HOST_SUBTARGETS): host-run-memcheck-%: | .synopsis
+	$(call banner-run-memcheck-tool,$*)
+	@$(MAKE) -f Makefile.host .host-run-memcheck $(MAKE_ARGS_HOST) VALGRIND_TOOL=$*
+
+.PHONY: host-run-asan host-run-tsan
+
+host-run-asan: 		SANITIZER := asan
+host-run-tsan: 		SANITIZER := tsan
+
+host-run-asan: | .synopsis
+	$(call banner-host-sanitizer,asan)
+	@$(MAKE) -f Makefile.host host-run $(MAKE_ARGS_HOST)
+
+host-run-tsan: | .synopsis
+	$(call banner-host-sanitizer,tsan)
+	@$(MAKE) -f Makefile.host host-run $(MAKE_ARGS_HOST)
+
+# ==============================================================================
+# Build and Execution Dispatcher in an Ephemeral Guest Container
+# ==============================================================================
+.PHONY: guest-build guest-run-dev guest-run-prod .guest-prod-stamp-check
+
+# This rule is skipped on a hot pass, bypassing container boots! It runs ONLY if a source file in SRC_DIRS has changed
+$(STAMP_FILE_GUEST_EPHEMERAL): $(shell find $(SRC_DIRS) -type f 2>/dev/null) | .synopsis
+	$(banner-guest-build)
+	@# Append _SYNOPSIS_FIRED=true explicitly here to override the empty _SYNOPSIS_FIRED= in .guest-prod-stamp-check
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest build $(MAKE_ARGS_GUEST) _SYNOPSIS_FIRED=true
+	@$(call touch-compilation-config, $@)
+
+guest-build: $(STAMP_FILE_GUEST_EPHEMERAL)
+
+# Pass -T (--no-TTY) to keep execution streams un-polluted by ANSI symbols
+guest-run-dev: | .synopsis
+	$(banner-guest-run-dev)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest run $(MAKE_ARGS_GUEST)
+
+guest-run-prod: .guest-prod-stamp-check | .synopsis
+	$(banner-guest-run-prod)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_RUNTIME) ./$(BIN_APP_PATH_ARTIFACT)
+
+# Must rebuild if production binary is run with different parameters then those used for guest-build!
+.guest-prod-stamp-check: | .synopsis $(ARTIFACT_RUN)
+	@# Synchronise compilation parameters via a global stamp file; recompile whenever a compilation parameter changes
+	@# Empty _SYNOPSIS_FIRED to unmute a 2nd synopsis banner to indicate a rebuild in DEV container
+	@if [ ! -f "$(STAMP_FILE_GUEST_PROD)" ] || [ ! -f "$(BIN_APP_PATH_ARTIFACT)" ]; then \
+		echo "==> Production binary outdated or missing for the requested configuration; (re)building in DEV container..."; \
+		$(MAKE) -f Makefile.host guest-build $(MAKE_ARGS_GUEST) _SYNOPSIS_FIRED=; \
+		$(call touch-compilation-config,$(STAMP_FILE_GUEST_PROD)); \
+		$(banner-synopsis); \
+	fi
+
+.PHONY: guest-unit guest-integration guest-test
+
+guest-unit: | .synopsis
+	$(call banner-guest-test,unit)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest unit $(MAKE_ARGS_GUEST)
+
+guest-integration: | .synopsis
+	$(call banner-guest-test,integration)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest integration $(MAKE_ARGS_GUEST)
+
+guest-test: | .synopsis
+	$(call banner-guest-test,test)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest test $(MAKE_ARGS_GUEST)
+
+VALGRIND_GUEST_SUBTARGETS := \
+	guest-run-memcheck-cachegrind \
+	guest-run-memcheck-callgrind \
+	guest-run-memcheck-helgrind \
+	guest-run-memcheck-massif
+
+.PHONY: guest-run-memcheck $(VALGRIND_GUEST_SUBTARGETS)
+
+guest-run-memcheck:		SANITIZER := mem
+guest-run-memcheck-%:	SANITIZER := mem
+
+guest-run-memcheck: | .synopsis
+	$(banner-guest-run-memcheck)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest .guest-run-memcheck $(MAKE_ARGS_GUEST) VALGRIND_TOOL=leakcheck
+
+$(VALGRIND_GUEST_SUBTARGETS): guest-run-memcheck-%: | .synopsis
+	$(call banner-guest-run-memcheck-tool,$*)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest .guest-run-memcheck $(MAKE_ARGS_GUEST) VALGRIND_TOOL=$*
+
+.PHONY: guest-run-asan guest-run-tsan
+
+guest-run-asan:		SANITIZER := asan
+guest-run-tsan:     SANITIZER := tsan
+
+guest-run-asan: | .synopsis
+	$(call banner-guest-run-dev-sanitizer,asan)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest run-asan $(MAKE_ARGS_GUEST)
+
+guest-run-tsan: | .synopsis
+	$(call banner-guest-run-dev-sanitizer,tsan)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest run-tsan $(MAKE_ARGS_GUEST)
+
+# ==============================================================================
+# Cross-Compilation for Non-Native ARCH and Execution in QEMU
+# ==============================================================================
+GUEST_ARCH_BUILD_TARGETS       := $(addprefix guest-build-,$(CROSS_ARCHES))
+GUEST_ARCH_RUN_DEV_TARGETS     := $(addprefix guest-run-dev-,$(USERSPACE_CROSS_ARCHES))
+GUEST_ARCH_UNIT_TARGETS        := $(addprefix guest-unit-,$(USERSPACE_CROSS_ARCHES))
+GUEST_ARCH_INTEGRATION_TARGETS := $(addprefix guest-integration-,$(USERSPACE_CROSS_ARCHES))
+GUEST_ARCH_TEST_TARGETS        := $(addprefix guest-test-,$(USERSPACE_CROSS_ARCHES))
+
+.PHONY: $(GUEST_ARCH_BUILD_TARGETS) \
+		$(GUEST_ARCH_RUN_DEV_TARGETS) \
+		$(GUEST_ARCH_UNIT_TARGETS) \
+		$(GUEST_ARCH_INTEGRATION_TARGETS) \
+		$(GUEST_ARCH_TEST_TARGETS)
+
+$(GUEST_ARCH_BUILD_TARGETS): guest-build-%: | .synopsis
+	$(banner-guest-build)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest build $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(GUEST_ARCH_RUN_DEV_TARGETS): guest-run-dev-%: | .synopsis
+	$(banner-guest-run-dev)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest run $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(GUEST_ARCH_UNIT_TARGETS): guest-unit-%: | .synopsis
+	$(call banner-guest-test,unit)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest unit $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(GUEST_ARCH_INTEGRATION_TARGETS): guest-integration-%: | .synopsis
+	$(call banner-guest-test,integration)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest integration $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(GUEST_ARCH_TEST_TARGETS): guest-test-%: | .synopsis
+	$(call banner-guest-test,test)
+	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
+		make -f Makefile.guest test $(MAKE_ARGS_GUEST) ARCH=$*

@@ -1,0 +1,110 @@
+# ==============================================================================
+# CLI shortcuts to paste long commands to command prompt
+# ==============================================================================
+# 1. Enable hot keys in a terminal (rerun if you edit an *.inputrc file):
+#       bind -f scripts/cli_hotkeys/host/clean.inputrc
+#       bind -f scripts/cli_hotkeys/host/enter_container.inputrc
+#       bind -f scripts/cli_hotkeys/host/example.inputrc
+#       bind -f scripts/cli_hotkeys/host/images.inputrc
+#
+#    or
+#       for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
+#
+# 2. Paste a chosen command (from below options) into the terminal prompt:
+#
+#    Enter Container Dev
+#       ctrl+x, ecd0
+#       ctrl+x, ecd1
+#       ctrl+x, ecd2
+#       ctrl+x, ecd3
+#       ctrl+x, ecd4
+#
+#    Enter Container Prod
+#       ctrl+x, ecp0
+#       ctrl+x, ecp1
+#       ctrl+x, ecp2
+#       ctrl+x, ecp3
+#       ctrl+x, ecp4
+#
+#    Compose Down
+#       ctrl+x, cd
+#
+#    Compose Purge
+#       ctrl+x, cp
+#
+# 3. Modify some parameters if need be, press Enter to run it!
+# ==============================================================================
+
+# Enter Container Dev Ubuntu
+# ctrl+x, ecd0
+"\C-xecd0": "make -f Makefile.host shell-dev GUEST_OS=ubuntu OS_VER=24.04"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Dev Void (GLIBC or MUSL)
+# ctrl+x, ecd1
+#"\C-xecd1": "make -f Makefile.host shell-dev GUEST_OS=void OS_VER=glibc"
+"\C-xecd1": "make -f Makefile.host shell-dev GUEST_OS=void OS_VER=musl"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Dev Alpine
+# ctrl+x, ecd2
+"\C-xecd2": "make -f Makefile.host shell-dev GUEST_OS=alpine OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Dev Fedora
+# ctrl+x, ecd3
+"\C-xecd3": "make -f Makefile.host shell-dev GUEST_OS=fedora OS_VER=42"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Dev Arch
+# ctrl+x, ecd4
+"\C-xecd4": "make -f Makefile.host shell-dev GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Prod Ubuntu
+# ctrl+x, ecp0
+"\C-xecp0": "make -f Makefile.host shell-prod GUEST_OS=ubuntu OS_VER=24.04"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Prod Void (GLIBC or MUSL)
+# ctrl+x, ecp1
+#"\C-xecp1": "make -f Makefile.host shell-prod GUEST_OS=void OS_VER=glibc"
+"\C-xecp1": "make -f Makefile.host shell-prod GUEST_OS=void OS_VER=musl"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Prod Alpine
+# ctrl+x, ecp2
+"\C-xecp2": "make -f Makefile.host shell-prod GUEST_OS=alpine OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Prod Fedora
+# ctrl+x, ecp3
+"\C-xecp3": "make -f Makefile.host shell-prod GUEST_OS=fedora OS_VER=42"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Prod Arch
+# ctrl+x, ecp4
+"\C-xecp4": "make -f Makefile.host shell-prod GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Compose Down
+# ctrl+x, cd
+"\C-xcd": "make -f Makefile.host compose-down"
+
+# ------------------------------------------------------------------------------
+
+# Compose Purge
+# ctrl+x, cp
+"\C-xcp": "make -f Makefile.host compose-purge"
+
+# ------------------------------------------------------------------------------

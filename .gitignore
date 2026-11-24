@@ -1,0 +1,15 @@
+.venv/
+build/
+logs/
+artifacts/*
+!artifacts/.gitkeep
+
+# Ignore Bazel symlinks and output directories
+bazel-*
+.ccache/
+
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+
+**/__pycache__/

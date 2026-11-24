@@ -1,0 +1,107 @@
+# ==============================================================================
+# Prohibit manual SANITIZER=... and ARCH=... overrides by user on CLI
+# (Allowed only in internal sub-make invocations after .synopsis sets _SYNOPSIS_FIRED)
+# ==============================================================================
+ifeq ($(_SYNOPSIS_FIRED),)
+    ifeq ($(origin SANITIZER),command line)
+        $(warning *** [CLI WARNING] Direct 'SANITIZER=$(SANITIZER)' CLI override is prohibited.)
+        $(warning *** [CLI WARNING] Use dedicated targets instead (e.g., 'host-run-asan', 'guest-run-tsan', 'run-memcheck').)
+        $(error [CLI ERROR] Terminating due to prohibited SANITIZER override)
+    endif
+
+    ifeq ($(origin ARCH),command line)
+        $(warning *** [CLI WARNING] Direct 'ARCH=$(ARCH)' CLI override is prohibited.)
+        $(warning *** [CLI WARNING] Use explicit architecture targets instead (e.g., 'guest-build-aarch64', 'guest-run-dev-riscv64', 'build-cortexm').)
+        $(error [CLI ERROR] Terminating due to prohibited ARCH override)
+    endif
+endif
+
+# DO NOT move this block ahead of `ifeq ($(origin SANITIZER),command line)` above, as 'origin' would no longer be 'command line' but 'override'!
+SANITIZER           := none
+override SANITIZER  := $(shell echo "$(SANITIZER)" | tr '[:upper:]' '[:lower:]')
+
+# The only available SANITIZER modes are: none, mem, asan, tsan
+# This validation catches misspelled SANITIZER value when set internally
+ifeq ($(filter none mem asan tsan,$(SANITIZER)),)
+    $(warning *** [CLI WARNING] Malformed or unsupported internal SANITIZER compilation mode: '$(SANITIZER)'.)
+    $(error [CLI ERROR] Expected [none, mem, asan, tsan])
+endif
+
+# ==============================================================================
+# Debug -O0 is the only allowed optimization level; warn if user overrides it on CLI and reset it to 0
+# ==============================================================================
+define warn-debug-opt-kwarg-mismatch
+    $(warning [CLI WARNING] Conflicting CLI parameter mismatch! BUILD_TYPE is '$(1)', but OPT_LEVEL=$(2) was passed.)
+    $(warning [CLI WARNING] Debug builds strictly enforce optimization -O0; resetting to OPT_LEVEL=0.)
+endef
+
+ifeq ($(BUILD_TYPE),debug)
+    # If the user explicitly overwrites OPT_LEVEL via the command line with anything other than 0
+    # 'command line' prevents the default OPT_LEVEL ?= 2 from triggering
+    ifeq ($(origin OPT_LEVEL),command line)
+        ifneq ($(strip $(OPT_LEVEL)),0)
+            # The warning fires exactly once at the entry node, and remains silent downstream!
+            ifeq ($(_WARN_FIRED),)
+                $(call warn-debug-opt-kwarg-mismatch,$(BUILD_TYPE),$(OPT_LEVEL))
+                _WARN_FIRED := true
+                export _WARN_FIRED
+            endif
+            override OPT_LEVEL := 0
+        endif
+    endif
+endif
+
+# ==============================================================================
+# In interactive container (shell-dev) the two modifiers 'host' and 'guest' of 'clean*' targets have no effect:
+#     make -f Makefile.guest clean host
+#     make -f Makefile.guest clean guest
+#
+# and are equivalent to
+#     make -f Makefile.guest clean
+# ==============================================================================
+ifeq ($(INSIDE_CONTAINER),true)
+    ifneq ($(filter clean clean-deps clean-expunge clean-expunge-deps,$(MAKECMDGOALS)),)
+        ifneq ($(filter host guest,$(MAKECMDGOALS)),)
+            $(warning [CLI WARNING] Ignoring modifier '$(filter host guest,$(MAKECMDGOALS))'; it has no effect inside a container.)
+            $(warning [CLI WARNING] Cleaning active container context without '$(filter host guest,$(MAKECMDGOALS))'.)
+        endif
+    endif
+endif
+
+# Resolve effective target architecture from MAKECMDGOALS (for pre-execution CLI validation)
+_GOAL_ARCH := $(strip $(foreach a,$(CROSS_ARCHES),$(if $(filter %-$(a),$(MAKECMDGOALS)),$(a))))
+_EFFECTIVE_ARCH := $(if $(_GOAL_ARCH),$(_GOAL_ARCH),$(ARCH))
+
+# Block user-space Linux cross-architectures on distros lacking target glibc/libstdc++ sysroots
+ifneq ($(filter $(USERSPACE_CROSS_ARCHES),$(_EFFECTIVE_ARCH)),)
+    ifneq ($(filter fedora arch alpine,$(GUEST_OS)),)
+        $(warning *** [CLI WARNING] Architecture '$(_EFFECTIVE_ARCH)' requires a user-space Linux glibc/libstdc++ cross-sysroot.)
+        $(warning *** [CLI WARNING] GUEST_OS='$(GUEST_OS)' only supports native x86_64 and bare-metal 'cortexm' (arm-none-eabi).)
+        $(error [CLI ERROR] Unsupported target architecture '$(_EFFECTIVE_ARCH)' for GUEST_OS='$(GUEST_OS)'. Use GUEST_OS=ubuntu or GUEST_OS=void.)
+    endif
+endif
+
+# Block runtime, test, sanitizer, and valgrind goals on bare-metal cortexm
+ifeq ($(_EFFECTIVE_ARCH),cortexm)
+    ifneq ($(filter %run% %test% %unit% %integration% %asan% %tsan% %memcheck%,$(MAKECMDGOALS)),)
+        $(warning *** [CLI WARNING] Bare-metal 'cortexm' (arm-none-eabi) has no OS kernel or POSIX runtime.)
+        $(error [CLI ERROR] Runtime/test targets are unsupported for 'cortexm'. Only build targets ('guest-build-cortexm', 'build-cortexm') are allowed.)
+    endif
+endif
+
+# Targets that require an active C++ target project in TARGET_DIR
+TARGETS_NEEDS_TARGET := \
+    host-% guest-% build run unit integration test \
+    cppcheck% %memcheck% %asan %tsan verify%
+
+ifneq ($(filter $(TARGETS_NEEDS_TARGET),$(MAKECMDGOALS)),)
+    # Exclude guest-ccache-* which only inspect/clear container ccache
+    ifeq ($(filter guest-ccache-%,$(MAKECMDGOALS)),)
+        ifeq ($(strip $(TARGET_DIR)),)
+            $(error [CLI ERROR] TARGET_DIR is not resolved. Symlink a target project to './source' (ln -sfn /path/to/project ./source) or pass TARGET_DIR=/path/to/project)
+        endif
+        ifeq ($(wildcard $(TARGET_DIR)/.),)
+            $(error [CLI ERROR] TARGET_DIR='$(TARGET_DIR)' does not exist or is a broken symlink)
+        endif
+    endif
+endif

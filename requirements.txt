@@ -1,0 +1,4 @@
+# Local Quality Assurance and Pipeline Validation Dependencies
+pre-commit
+cmake-format
+pytest

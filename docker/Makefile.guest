@@ -1,0 +1,173 @@
+SHELL := /bin/bash
+MAKEFLAGS += --no-print-directory
+
+include mk/config/settings.mk
+include mk/config/sources.mk
+include mk/rules/layout.mk
+include mk/rules/common.mk
+include mk/builders/flags.mk
+
+ifeq ($(BUILD_SYSTEM),cmake)
+    include mk/builders/cmake.mk
+else ifeq ($(BUILD_SYSTEM),bazel)
+    include mk/builders/bazel.mk
+endif
+
+include mk/builders/analyser.mk
+# include mk/verification/verify.mk
+
+.PHONY: help build run .guest-build-dispatch .guest-run-dispatch
+
+.DEFAULT_GOAL := help
+
+help:
+	@echo "C++ Cross-Builder and Verifier Harness -- Guest Worker Interface"
+	@echo "================================================================="
+	@echo "Usage: make -f Makefile.host [target] [OPTIONS...]"
+	@echo ""
+	@echo "Configuration Parameters (Override via CLI, e.g., COMPILER=clang):"
+	@echo "  BUILD_SYSTEM         cmake | bazel              (default: $(BUILD_SYSTEM))"
+	@echo "  COMPILER             gcc | clang                (default: $(COMPILER))"
+	@echo "  CPP_VER              17 | 20 | 2a | 23          (default: $(CPP_VER))"
+	@echo "  BUILD_TYPE           debug | release            (default: $(BUILD_TYPE))"
+	@echo "  OPT_LEVEL            0, 1, 2, 3                 (default: $(OPT_LEVEL))"
+	@echo "  SANITIZER            none | asan/ubsan |tsan    (default: none)"
+	@echo "                         * asan: AddressSanitizer (ASan + UBSan + LSan)"
+	@echo "                         * tsan: ThreadSanitizer  (TSan)"
+	@echo "  MISRA                true | false               (default: $(MISRA), Cppcheck only)"
+	@echo "  SPARE_PROCS          0, 1, 2, 3, etc            (default: $(SPARE_PROCS), ...)"
+	@echo "  FORCE_NPROCS_EQ_1    true | false               (default: $(FORCE_NPROCS_EQ_1), locks NPROCS=1)"
+	@echo '  CMAKE_GENERATOR      "Ninja", etc.              (default: $(CMAKE_GENERATOR), CMake only)'
+	@echo "  CTEST_NOT_GTEST      true | false               (default: $(CTEST_NOT_GTEST), CMake only)"
+	@echo ""
+	@echo "Primary Execution Targets:"
+	@echo "  build                Compile source targets in interactive dev container, copy binary artifacts to host"
+	@echo "  run                  Execute main binary in interactive dev container, copy runtime artifacts to host"
+	@echo "  test                 Run test suite in interactive dev container (CMake uses CTest)"
+	@echo ""
+
+# ==============================================================================
+# Build and Execution Dispatcher in an Ephemeral or Interactive Guest Container
+# ==============================================================================
+# This rule is skipped on a hot pass; it runs ONLY if a source file in SRC_DIRS has changed
+$(STAMP_FILE_GUEST_DEV): $(shell find $(SRC_DIRS) -type f 2>/dev/null) | .synopsis
+	@$(MAKE) -f Makefile.guest .guest-build-dispatch
+	@$(MAKE) -f Makefile.guest .copy-build-artifacts
+	@$(call touch-compilation-config-guest-dev,$@)
+	$(banner-bazel-symlinks-info-build)
+
+build: $(STAMP_FILE_GUEST_DEV)
+
+run: build .guest-run-dispatch
+	@$(MAKE) -f Makefile.guest .copy-runtime-artifacts
+	@$(call touch-compilation-config-guest-prod,$(STAMP_FILE_GUEST_PROD))
+	$(banner-bazel-symlinks-info-run)
+
+.guest-build-dispatch: | $(ARTIFACT_BIN) $(ARTIFACT_LIB)
+	$(banner-shell-dev-build)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.guest .cmake-build $(MAKE_ARGS_GUEST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.guest .bazel-build $(MAKE_ARGS_GUEST)
+endif
+
+.guest-run-dispatch: | $(ARTIFACT_RUN)
+	$(banner-shell-dev-run)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.guest .cmake-run $(MAKE_ARGS_GUEST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.guest .bazel-run $(MAKE_ARGS_GUEST)
+endif
+
+.PHONY: unit integration test
+
+unit: build
+	$(call banner-shell-dev-test,unit)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.guest .cmake-unit $(MAKE_ARGS_GUEST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.guest .bazel-unit $(MAKE_ARGS_GUEST)
+	$(banner-bazel-symlinks-info-test)
+endif
+
+integration: build
+	$(call banner-shell-dev-test,integration)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.guest .cmake-integration $(MAKE_ARGS_GUEST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.guest .bazel-integration $(MAKE_ARGS_GUEST)
+	$(banner-bazel-symlinks-info-test)
+endif
+
+test: build
+	$(call banner-shell-dev-test,test)
+ifeq ($(BUILD_SYSTEM),cmake)
+	@$(MAKE) -f Makefile.guest .cmake-test $(MAKE_ARGS_GUEST)
+else ifeq ($(BUILD_SYSTEM),bazel)
+	@$(MAKE) -f Makefile.guest .bazel-test $(MAKE_ARGS_GUEST)
+	$(banner-bazel-symlinks-info-test)
+endif
+
+VALGRIND_SUBTARGETS := \
+	run-memcheck-cachegrind \
+	run-memcheck-callgrind \
+	run-memcheck-helgrind \
+	run-memcheck-massif
+
+.PHONY: run-memcheck $(VALGRIND_SUBTARGETS)
+
+run-memcheck:	SANITIZER := mem
+run-memcheck-%:	SANITIZER := mem
+
+run-memcheck: | .synopsis
+	$(banner-shell-dev-run-memcheck)
+	@$(MAKE) -f Makefile.guest .run-memcheck $(MAKE_ARGS_GUEST) VALGRIND_TOOL=leakcheck
+	$(banner-bazel-symlinks-info-run)
+
+$(VALGRIND_SUBTARGETS): run-memcheck-%: | .synopsis
+	$(call banner-shell-dev-run-memcheck-tool,$*)
+	@$(MAKE) -f Makefile.guest .run-memcheck $(MAKE_ARGS_GUEST) VALGRIND_TOOL=$*
+	$(banner-bazel-symlinks-info-run)
+
+.PHONY: run-asan run-tsan
+
+run-asan:		SANITIZER := asan
+run-tsan:     	SANITIZER := tsan
+
+run-asan: | .synopsis
+	$(call banner-shell-dev-sanitizer,asan)
+	@$(MAKE) -f Makefile.guest run $(MAKE_ARGS_GUEST)
+
+run-tsan: | .synopsis
+	$(call banner-shell-dev-sanitizer,tsan)
+	@$(MAKE) -f Makefile.guest run $(MAKE_ARGS_GUEST)
+
+# ==============================================================================
+# Cross-Compilation for Non-Native ARCH and Execution in QEMU in an Ephemeral or Interactive Guest Container
+# ==============================================================================
+ARCH_BUILD_TARGETS       := $(addprefix build-,$(CROSS_ARCHES))
+ARCH_RUN_TARGETS         := $(addprefix run-,$(USERSPACE_CROSS_ARCHES))
+ARCH_UNIT_TARGETS        := $(addprefix unit-,$(USERSPACE_CROSS_ARCHES))
+ARCH_INTEGRATION_TARGETS := $(addprefix integration-,$(USERSPACE_CROSS_ARCHES))
+ARCH_TEST_TARGETS        := $(addprefix test-,$(USERSPACE_CROSS_ARCHES))
+
+.PHONY: $(ARCH_BUILD_TARGETS) \
+		$(ARCH_RUN_TARGETS) \
+		$(ARCH_UNIT_TARGETS) \
+		$(ARCH_INTEGRATION_TARGETS) \
+		$(ARCH_TEST_TARGETS)
+
+$(ARCH_BUILD_TARGETS): build-%: | .synopsis
+	@$(MAKE) -f Makefile.guest build $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(ARCH_RUN_TARGETS): run-%: | .synopsis
+	@$(MAKE) -f Makefile.guest run $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(ARCH_UNIT_TARGETS): unit-%: | .synopsis
+	@$(MAKE) -f Makefile.guest unit $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(ARCH_INTEGRATION_TARGETS): integration-%: | .synopsis
+	@$(MAKE) -f Makefile.guest integration $(MAKE_ARGS_GUEST) ARCH=$*
+
+$(ARCH_TEST_TARGETS): test-%: | .synopsis
+	@$(MAKE) -f Makefile.guest test $(MAKE_ARGS_GUEST) ARCH=$*
