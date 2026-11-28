@@ -3,6 +3,7 @@ MAKEFLAGS += --no-print-directory
 
 include mk/config/settings.mk
 include mk/config/sources.mk
+include mk/rules/utils.mk
 include mk/rules/layout.mk
 include mk/rules/orchestration.mk
 include mk/rules/common.mk
@@ -242,10 +243,10 @@ guest-run-tsan: | .synopsis
 # Cross-Compilation for Non-Native ARCH and Execution in QEMU
 # ==============================================================================
 GUEST_ARCH_BUILD_TARGETS       := $(addprefix guest-build-,$(CROSS_ARCHES))
-GUEST_ARCH_RUN_DEV_TARGETS     := $(addprefix guest-run-dev-,$(USERSPACE_CROSS_ARCHES))
-GUEST_ARCH_UNIT_TARGETS        := $(addprefix guest-unit-,$(USERSPACE_CROSS_ARCHES))
-GUEST_ARCH_INTEGRATION_TARGETS := $(addprefix guest-integration-,$(USERSPACE_CROSS_ARCHES))
-GUEST_ARCH_TEST_TARGETS        := $(addprefix guest-test-,$(USERSPACE_CROSS_ARCHES))
+GUEST_ARCH_RUN_DEV_TARGETS     := $(addprefix guest-run-dev-,$(QEMU_CROSS_ARCHES))
+GUEST_ARCH_UNIT_TARGETS        := $(addprefix guest-unit-,$(QEMU_CROSS_ARCHES))
+GUEST_ARCH_INTEGRATION_TARGETS := $(addprefix guest-integration-,$(QEMU_CROSS_ARCHES))
+GUEST_ARCH_TEST_TARGETS        := $(addprefix guest-test-,$(QEMU_CROSS_ARCHES))
 
 .PHONY: $(GUEST_ARCH_BUILD_TARGETS) \
 		$(GUEST_ARCH_RUN_DEV_TARGETS) \
@@ -277,3 +278,48 @@ $(GUEST_ARCH_TEST_TARGETS): guest-test-%: | .synopsis
 	$(call banner-guest-test,test)
 	@$(COMPOSE_RUN) -T --rm $(SERVICE_BUILDER) \
 		make -f Makefile.guest test $(MAKE_ARGS_GUEST) ARCH=$*
+
+.PHONY: symlink-project
+
+# Capture the extra positional CLI argument passed after 'symlink-project' (e.g., '2' or '../mere_cpp_demo/baremetal_cortexm')
+SYMLINK_ARG := $(firstword $(filter-out symlink-project,$(MAKECMDGOALS)))
+
+# Tell Make not to complain "No rule to make target '2'" or "'../mere_cpp_demo/...'"
+ifneq ($(filter symlink-project,$(MAKECMDGOALS)),)
+    ifneq ($(SYMLINK_ARG),)
+$(SYMLINK_ARG):
+	@:
+    endif
+endif
+
+symlink-project:
+	@ARG="$(strip $(or $(SYMLINK_ARG),$(if $(filter command line,$(origin CPP_PROJECT_DIR)),$(CPP_PROJECT_DIR))))"; \
+	if [ -z "$$ARG" ]; then \
+		echo "Usage: make -f Makefile.host symlink-project <index | /path/to/cpp_project>"; \
+		if [ -f "mk/config/projects.list" ]; then \
+			echo ""; \
+			echo "Available projects in mk/config/projects.list:"; \
+			grep -Ev '^\s*(#|$$)' mk/config/projects.list | nl -w2 -s'. '; \
+		fi; \
+		if [ -L "project_under_harness" ]; then \
+			echo ""; \
+			echo ">>> Currently linked: ./project_under_harness -> $$(readlink -f project_under_harness)"; \
+		fi; \
+		exit 0; \
+	fi; \
+	if echo "$$ARG" | grep -Eq '^[0-9]+$$'; then \
+		if [ ! -f "mk/config/projects.list" ]; then \
+			echo "[ERROR] mk/config/projects.list not found."; exit 1; \
+		fi; \
+		TARGET_PATH=$$(grep -Ev '^\s*(#|$$)' mk/config/projects.list | sed -n "$${ARG}p" | xargs); \
+		if [ -z "$$TARGET_PATH" ]; then \
+			echo "[ERROR] Index $$ARG out of range in mk/config/projects.list"; exit 1; \
+		fi; \
+	else \
+		TARGET_PATH="$$ARG"; \
+	fi; \
+	if [ ! -d "$$TARGET_PATH" ]; then \
+		echo "[ERROR] Directory '$$TARGET_PATH' does not exist."; exit 1; \
+	fi; \
+	ln -sfn "$$TARGET_PATH" project_under_harness && \
+	echo ">>> Linked ./project_under_harness -> $$(readlink -f project_under_harness)"

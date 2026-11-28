@@ -16,16 +16,26 @@ services:
       - BAZELISK_HOME=/tmp/bazel_repository_cache/bazelisk
       - CCACHE_DIR=/workspace/harness/.ccache
       - INSIDE_CONTAINER=true
-      - TARGET_DIR=/workspace/target
+      - CPP_PROJECT_DIR=/workspace/project/${CPP_PROJECT_NAME}
+      - CPP_PROJECT_NAME=${CPP_PROJECT_NAME}
       - GUEST_OS=${GUEST_OS}
       - OS_VER=${OS_VER}
       - TERM=xterm-256color
       - ARTIFACT_DIR=/workspace/harness/artifacts/${GUEST_OS}_${OS_VER}
     volumes:
-      # 1. Harness engine, caches, and output artifacts
-      - ..:/workspace/harness:Z
-      # 2. External C++ target repository (mounted strictly read-only)
-      - ${TARGET_DIR}:/workspace/target:ro,Z
+      # Harness orchestration, caches, and output artifacts (selective mounts to avoid host symlink leakage!)
+      - ../mk:/workspace/harness/mk:ro,Z
+      - ./Makefile.guest:/workspace/harness/Makefile.guest:ro,Z
+      - ../misra.json:/workspace/harness/misra.json:ro,Z
+      - ../.bazelrc:/workspace/harness/.bazelrc:ro,Z
+      - ../.clang-format:/workspace/harness/.clang-format:ro,Z
+      - ../artifacts:/workspace/harness/artifacts:Z
+      - ../logs:/workspace/harness/logs:Z
+      - ../.ccache:/workspace/harness/.ccache:Z
+      - ../scripts/cli_hotkeys/guest_interactive:/workspace/harness/scripts/cli_hotkeys/guest_interactive:ro,Z
+
+      # External C++ project under harness's verification (mounted strictly read-only)
+      - ${CPP_PROJECT_DIR}:/workspace/project/${CPP_PROJECT_NAME}:ro,Z
 
       # Persistent Named Volumes (do not apply :Z)
       - cmake_3rdparty_cache:/tmp/cmake_3rdparty_cache

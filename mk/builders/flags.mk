@@ -22,13 +22,17 @@ else ifeq ($(ARCH),cortexm)
         CORTEXM_CFLAGS  := -mcpu=cortex-m4 -mthumb
         CORTEXM_LDFLAGS := -mcpu=cortex-m4 -mthumb --specs=nosys.specs
     else
+        # Ask arm-none-eabi-g++ itself to print its exact C++ include search paths which works identically across GUEST_OS regardless of GCC version or distro folder layout:
+        # Do NOT add a space after -isystem; Bazel's foreach splits flags on spaces
+        ARM_CXX_INCLUDE := $(shell arm-none-eabi-g++ -mcpu=cortex-m4 -mthumb -E -x c++ - -v < /dev/null 2>&1 | \
+                             awk '/#include <...> search starts here:/{flag=1;next}/End of search list./{flag=0}flag' | \
+                             xargs -r -n 1 readlink -f 2>/dev/null | sed 's/^/-isystem/' | tr '\n' ' ')
         ARM_LIBC_DIR    := $(dir $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-file-name=libc.a 2>/dev/null))
         ARM_CRT0_OBJ    := $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-file-name=crt0.o 2>/dev/null)
         ARM_MULTILIB    := $(dir $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-libgcc-file-name 2>/dev/null))
-        ARM_INC_DIR     := $(dir $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-file-name=include/stdio.h 2>/dev/null))
         ARM_LD_SCRIPT   := $(firstword $(wildcard $(ARM_LIBC_DIR)*.ld $(ARM_LIBC_DIR)../*.ld))
         CORTEXM_CFLAGS  := -mcpu=cortex-m4 -mthumb -fshort-enums -Wno-unused-command-line-argument \
-                            -stdlib=libstdc++ -isystem $(ARM_INC_DIR)
+                            -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE)
         CORTEXM_LDFLAGS := -mcpu=cortex-m4 -mthumb -nostdlib --rtlib=libgcc \
                             $(if $(ARM_LD_SCRIPT),-T $(ARM_LD_SCRIPT)) \
                             -L$(ARM_LIBC_DIR) -L$(ARM_MULTILIB) \

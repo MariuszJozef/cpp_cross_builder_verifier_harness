@@ -9,6 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get clean && apt-get update && \
     apt-get install -y --no-install-recommends \
     build-essential \
+    llvm \
     clang \
     clang-format \
     clang-tidy \
@@ -102,7 +103,6 @@ RUN apt-get update && \
     libubsan1-arm64-cross \
     libasan8-armhf-cross \
     libubsan1-armhf-cross \
-    llvm \
     lld \
     qemu-user-static \
     && apt-get clean \

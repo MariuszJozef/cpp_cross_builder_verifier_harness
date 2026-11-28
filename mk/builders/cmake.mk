@@ -21,9 +21,9 @@ CMAKE_CROSS_FLAGS := $(if $(filter-out native,$(ARCH)),\
     -DCMAKE_CROSSCOMPILING_EMULATOR="$(QEMU_RUNNER)")
 
 # Reconfigure automatically if the target project's CMakeLists.txt changes
-$(OUT_DIR)/CMakeCache.txt: $(wildcard $(TARGET_DIR)/CMakeLists.txt $(TARGET_DIR)/cmake/*.cmake)
+$(OUT_DIR)/CMakeCache.txt: $(wildcard $(CPP_PROJECT_DIR)/CMakeLists.txt $(CPP_PROJECT_DIR)/cmake/*.cmake)
 	$(banner-cmake-configure)
-	cmake -S $(TARGET_DIR) -B $(OUT_DIR) \
+	cmake -S $(CPP_PROJECT_DIR) -B $(OUT_DIR) \
 		-G $(CMAKE_GENERATOR) \
 		-DTHIRDPARTY_SRC="$(THIRDPARTY_SRC)" \
 		-DCMAKE_C_COMPILER=$(firstword $(CC)) \
@@ -34,13 +34,14 @@ $(OUT_DIR)/CMakeCache.txt: $(wildcard $(TARGET_DIR)/CMakeLists.txt $(TARGET_DIR)
 		-DCMAKE_CXX_FLAGS="$(strip $(CXXFLAGS) $(CLANG_CROSS_TARGET_KWARG))" \
 		-DCMAKE_EXE_LINKER_FLAGS="$(strip $(LDFLAGS) $(CLANG_CROSS_TARGET_KWARG))" \
 		-DCMAKE_SHARED_LINKER_FLAGS="$(strip $(LDFLAGS) $(CLANG_CROSS_TARGET_KWARG))" \
-		$(CMAKE_CROSS_FLAGS) \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		$(CMAKE_CROSS_FLAGS) \
+		--no-warn-unused-cli
 
 # Hot runs omit cmake-config phase (check that CMakeCache.txt exists, if so ignore its modification timestamp)
 .cmake-build: | $(OUT_DIR)/CMakeCache.txt
-	@$(call banner-line1,CMake Compile & Link)
+	$(banner-cmake-build)
 	cmake --build $(OUT_DIR) -j$(NPROCS)
 
 .cmake-run: .cmake-build

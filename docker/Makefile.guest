@@ -3,6 +3,7 @@ MAKEFLAGS += --no-print-directory
 
 include mk/config/settings.mk
 include mk/config/sources.mk
+include mk/rules/utils.mk
 include mk/rules/layout.mk
 include mk/rules/common.mk
 include mk/builders/flags.mk
@@ -146,10 +147,10 @@ run-tsan: | .synopsis
 # Cross-Compilation for Non-Native ARCH and Execution in QEMU in an Ephemeral or Interactive Guest Container
 # ==============================================================================
 ARCH_BUILD_TARGETS       := $(addprefix build-,$(CROSS_ARCHES))
-ARCH_RUN_TARGETS         := $(addprefix run-,$(USERSPACE_CROSS_ARCHES))
-ARCH_UNIT_TARGETS        := $(addprefix unit-,$(USERSPACE_CROSS_ARCHES))
-ARCH_INTEGRATION_TARGETS := $(addprefix integration-,$(USERSPACE_CROSS_ARCHES))
-ARCH_TEST_TARGETS        := $(addprefix test-,$(USERSPACE_CROSS_ARCHES))
+ARCH_RUN_TARGETS         := $(addprefix run-,$(QEMU_CROSS_ARCHES))
+ARCH_UNIT_TARGETS        := $(addprefix unit-,$(QEMU_CROSS_ARCHES))
+ARCH_INTEGRATION_TARGETS := $(addprefix integration-,$(QEMU_CROSS_ARCHES))
+ARCH_TEST_TARGETS        := $(addprefix test-,$(QEMU_CROSS_ARCHES))
 
 .PHONY: $(ARCH_BUILD_TARGETS) \
 		$(ARCH_RUN_TARGETS) \

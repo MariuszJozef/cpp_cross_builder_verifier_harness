@@ -61,7 +61,8 @@ IMAGE_ARGS 	:= USER_ID=$(USER_ID) \
 				TARGET_STAGE=$(TARGET_STAGE) \
 				GUEST_OS=$(GUEST_OS) \
 				OS_VER=$(OS_VER) \
-				TARGET_DIR=$(or $(TARGET_DIR),$(CURDIR))
+				CPP_PROJECT_DIR=$(or $(CPP_PROJECT_DIR),$(CURDIR)) \
+				CPP_PROJECT_NAME=${CPP_PROJECT_NAME}
 
 # Transit maps ALL active host CLI parameters cleanly into the container
 CONTAINER_ARGS 	:= $(IMAGE_ARGS) $(MAKE_ARGS_HOST)
@@ -98,9 +99,12 @@ image-rebuild:
 
 image-prune:
 	$(warn-fallback-compose-provider)
-	@echo "==> Purging all stopped, non-interactive OCI container threads..."
+	@echo "==> Purging all stopped containers and dangling buildah/image layers..."
+	-@if command -v buildah >/dev/null 2>&1; then \
+		echo "buildah rm --all"; \
+		buildah rm --all >/dev/null 2>&1 || true; \
+	fi
 	-$(CONTAINER_ENGINE) container prune -f
-	@echo "==> Purging all orphaned, untagged dangling image layers..."
 	-$(CONTAINER_ENGINE) image prune -f
 
 # ==============================================================================

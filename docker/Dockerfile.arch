@@ -81,6 +81,7 @@ USER root
 RUN pacman -Syu --noconfirm && pacman -S --noconfirm \
     arm-none-eabi-gcc \
     arm-none-eabi-newlib \
+    lld \
     qemu-user-static \
     && pacman -Scc --noconfirm
 

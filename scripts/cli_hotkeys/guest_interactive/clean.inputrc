@@ -9,20 +9,70 @@
 #       for f in scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
 #
 # 2. Paste a chosen command (from below options) into the terminal prompt:
+#
+#    Clean (not Expunge, not Deps)
 #       ctrl+x, c0
 #       ctrl+x, c1
-#       ctrl+x, c2
-#       ctrl+x, c3
+#
+#    Clean & Expunge (not Deps)
+#       ctrl+x, ce0
+#       ctrl+x, ce1
+#
+#    Clean & Deps (not Expunge)
+#       ctrl+x, cd0
+#       ctrl+x, cd1
+#
+#    Clean & Expunge & Deps
+#       ctrl+x, ced0
+#       ctrl+x, ced1
 #
 # 3. Modify some parameters if need be, press Enter to run it!
 # ==============================================================================
 
+# Clean
 # ctrl+x, c0
-"\C-xc0": "make -f Makefile.guest clean-expunge-deps"
+"\C-xc0": "make -f Makefile.guest clean"
 
 # ------------------------------------------------------------------------------
 
+# Clean Guest-All
 # ctrl+x, c1
-"\C-xc1": "make -f Makefile.guest clean-expunge guest-all"
+"\C-xc1": "make -f Makefile.guest clean guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge
+# ctrl+x, ce0
+"\C-xce0": "make -f Makefile.guest clean-expunge"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Guest-All
+# ctrl+x, ce1
+"\C-xce1": "make -f Makefile.guest clean-expunge guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps
+# ctrl+x, cd0
+"\C-xcd0": "make -f Makefile.guest clean-deps"
+
+# ------------------------------------------------------------------------------
+
+# Clean Deps Guest-All
+# ctrl+x, cd1
+"\C-xcd1": "make -f Makefile.guest clean-deps guest-all"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps
+# ctrl+x, ced0
+"\C-xced0": "make -f Makefile.guest clean-expunge-deps"
+
+# ------------------------------------------------------------------------------
+
+# Clean Expunge Deps Guest-All
+# ctrl+x, ced1
+"\C-xced1": "make -f Makefile.guest clean-expunge-deps guest-all"
 
 # ------------------------------------------------------------------------------

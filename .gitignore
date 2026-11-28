@@ -1,12 +1,14 @@
 .venv/
+.ccache/
 build/
-logs/
 artifacts/*
 !artifacts/.gitkeep
+logs/*
+!logs/.gitkeep
 
-# Ignore Bazel symlinks and output directories
+# Ignore symlinks so NO trailing /
 bazel-*
-.ccache/
+project_under_harness
 
 .vscode/*
 !.vscode/launch.json

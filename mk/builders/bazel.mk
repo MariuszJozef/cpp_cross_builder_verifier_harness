@@ -32,32 +32,54 @@ endif
 
 RUNTIME_LOG_DIR	= $(BIN_DIR)/main.runfiles/_main/$(ARTIFACT_CTX)
 
-# Resolve compiler names to absolute paths, strip --target=... if present.
-# whereis -b returns a clean list of real binaries, bypassing traps due to ccache symlinks!
-ABS_CC  := $(word 2, $(shell whereis -b $(firstword $(CC)) 2>/dev/null))
-ABS_CXX := $(word 2, $(shell whereis -b $(firstword $(CXX)) 2>/dev/null))
+# Resolve compiler names to absolute paths, strip --target=... if present, but avoid ccache symlinks to compilers
+# by stripping /usr/lib*/ccache from PATH before resolving command -v
+CLEAN_PATH := $(shell echo "$$PATH" | tr ':' '\n' | grep -v '/ccache' | paste -sd ':' -)
+ABS_CC     := $(shell PATH="$(CLEAN_PATH)" command -v $(firstword $(CC)) 2>/dev/null)
+ABS_CXX    := $(shell PATH="$(CLEAN_PATH)" command -v $(firstword $(CXX)) 2>/dev/null)
 
 # Forces Clang to pull in its missing C++ sanitizer runtime linking definitions inside Bazel's graph
 BAZEL_CLANG_FLAGS 			:= $(strip $(if $(filter clang,$(COMPILER)),\
-								--config=clang_override --linkopt=-fsanitize-link-c++-runtime))
+								--config=clang_override \
+								$(if $(filter-out cortexm,$(ARCH)),\
+									--linkopt=-fsanitize-link-c++-runtime)))
 
 IS_CLANG_CROSS_COMPILER		:= $(strip $(CLANG_CROSS_TARGET_KWARG))
+IS_CLANG_CORTEXM_COMPILER 	:= $(and $(filter clang,$(COMPILER)),$(filter cortexm,$(ARCH)))
 BAZEL_CLANG_CROSS_FLAGS   	:= $(strip $(if $(IS_CLANG_CROSS_COMPILER),\
 								--copt="$(strip $(CLANG_CROSS_TARGET_KWARG))" \
 								--cxxopt="$(strip $(CLANG_CROSS_TARGET_KWARG))"))
 BAZEL_CLANG_CROSS_LINKOPTS	:= $(if $(IS_CLANG_CROSS_COMPILER),--linkopt="$(IS_CLANG_CROSS_COMPILER)")
 
-IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native cortexm,$(ARCH)))
+# Clang++ wrapper for bare-metal cortexm so Bazel's unix_cc_toolchain
+# discovers /usr/arm-none-eabi/... as builtin include directories during toolchain probing.
+define ensure-clang-cortexm-wrapper
+	$(if $(IS_CLANG_CORTEXM_COMPILER),\
+		printf '#!/bin/sh\nexec $(ABS_CXX) -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE) "$$@"\n' > /tmp/clang-cortexm && \
+		chmod +x /tmp/clang-cortexm && )
+endef
+
+IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
+IS_GCC_CORTEXM_COMPILER 	:= $(and $(filter gcc,$(COMPILER)),$(filter cortexm,$(ARCH)))
 BAZEL_GCC_CROSS_LINKOPTS 	:= $(if $(IS_GCC_CROSS_COMPILER),--linkopt="-fuse-ld=lld")
+ARM_NONE_EABI_BIN_DIR      	:= $(dir $(firstword $(wildcard /usr/arm-none-eabi/bin/ld /usr/local/arm-none-eabi/bin/ld)))
+BAZEL_GCC_CORTEXM_LINKOPTS	:= $(if $(IS_GCC_CORTEXM_COMPILER),--linkopt="-B$(ARM_NONE_EABI_BIN_DIR)")
 
 # Dynamically map each space-separated element inside SANITIZER_FLAGS directly to its own --linkopt flag token!
 # This handles both GCC and Clang layouts safely without any comma tokenization quirks.
 BAZEL_SAN_LINKOPTS    	:= $(foreach flag,$(strip $(SANITIZER_FLAGS)),--linkopt="$(flag)")
 BAZEL_CORTEXM_LINKOPTS 	:= $(foreach flag,$(strip $(CORTEXM_LDFLAGS)),--linkopt="$(flag)")
 
+EFFECTIVE_BAZEL_CC      := $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(ABS_CC))
+EFFECTIVE_BAZEL_CC  	:= $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(if $(IS_CLANG_CORTEXM_COMPILER),/tmp/clang-cortexm,$(ABS_CC)))
+EFFECTIVE_BAZEL_CXX 	:= $(if $(IS_CLANG_CORTEXM_COMPILER),/tmp/clang-cortexm,$(ABS_CXX))
+
+BAZEL_CXXFLAGS := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CXXFLAGS)),$(CXXFLAGS))
+BAZEL_CFLAGS   := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CFLAGS)),$(CFLAGS))
+
 BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
-			--repo_env=CC=$(ABS_CC) \
-			--repo_env=CXX=$(ABS_CXX) \
+			--repo_env=CC=$(EFFECTIVE_BAZEL_CC) \
+			--repo_env=CXX=$(EFFECTIVE_BAZEL_CXX) \
 			--repo_env=BAZEL_COMPILER=$(COMPILER) \
 			--repo_env=BAZEL_CONLYOPTS="$(STD_CC)" \
 			--repo_env=BAZEL_CXXOPTS="$(STD_CXX)" \
@@ -73,19 +95,21 @@ BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
 			$(BAZEL_CLANG_CROSS_FLAGS) \
 			$(BAZEL_CLANG_CROSS_LINKOPTS) \
 			$(BAZEL_GCC_CROSS_LINKOPTS) \
+			$(BAZEL_GCC_CORTEXM_LINKOPTS) \
 			$(BAZEL_SAN_LINKOPTS) \
 			$(BAZEL_CORTEXM_LINKOPTS) \
-			$(foreach flag,$(strip $(CXXFLAGS)),--cxxopt="$(flag)") \
-			$(foreach flag,$(strip $(CFLAGS)),--copt="$(flag)")
+			$(foreach flag,$(strip $(BAZEL_CXXFLAGS)),--cxxopt="$(flag)") \
+			$(foreach flag,$(strip $(BAZEL_CFLAGS)),--copt="$(flag)")
 
 BAZEL_RUN_FLAGS	 = $(BAZEL_BUILD_FLAGS) $(if $(QEMU_RUNNER),--run_under="$(QEMU_RUNNER)")
 BAZEL_TEST_FLAGS = $(BAZEL_RUN_FLAGS) --notest_verbose_timeout_warnings
 
 # Inherit from core build flags, swapping out the execution launcher rule
 BAZEL_VALGRIND_FLAGS = $(BAZEL_BUILD_FLAGS) --run_under="$(VALGRIND) $(strip $(VALGRIND_FLAGS)) $(strip $(VALGRIND_OUT))"
+BAZEL_ALPINE_FLAGS 	:= $(if $(filter alpine,$(GUEST_OS)),--server_javabase=/usr/lib/jvm/default-jvm)
 
 # One of the possible values of SANITIZER except mem: none, asan, tsan; or instead of mem: mem_$(VALGRIND_TOOL)
-BAZEL_ROOT_SUFFIX 	:= $(ENV_CTX)_$(COMPILER)_$(SANITIZER)$(if $(filter mem,$(SANITIZER)),_$(VALGRIND_TOOL))
+BAZEL_ROOT_SUFFIX 	:= $(ENV_CTX2)_$(COMPILER)_$(SANITIZER)$(if $(filter mem,$(SANITIZER)),_$(VALGRIND_TOOL))
 BAZEL_STARTUP 		:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
 # Bazel startup options must go BEFORE build/run/test
 # Bazel command options must go AFTER build/run/test
@@ -94,26 +118,38 @@ BAZEL_STARTUP 		:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
 # 	bazel $(BAZEL_STARTUP) test  <target> $(BAZEL_CMD_OPTS)
 .bazel-build:
 	$(banner-bazel-build)
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) build //... $(BAZEL_BUILD_FLAGS)
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) build //... $(BAZEL_BUILD_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run: host-build` and `.run: build, therefore avoid double build dependence
 .bazel-run:
 	$(banner-bazel-run)
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_RUN_FLAGS); \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_RUN_FLAGS); \
 	$(banner-status-sanitizer)
 
 .bazel-unit:
 	$(banner-bazel-unit)
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) test $(BAZEL_UNIT_TARGET) $(BAZEL_TEST_FLAGS)
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) test $(BAZEL_UNIT_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-integration:
 	$(banner-bazel-integration)
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) test $(BAZEL_INTEG_TARGET) $(BAZEL_TEST_FLAGS)
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) test $(BAZEL_INTEG_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-test:
 	$(banner-bazel-test)
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) test $(BAZEL_TEST_TARGET) $(BAZEL_TEST_FLAGS)
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) test $(BAZEL_TEST_TARGET) $(BAZEL_TEST_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run-memcheck: host-build` and `.run-memcheck: build`
 .memcheck-bazel:
-	@cd $(TARGET_DIR) && BAZEL_CC=$(ABS_CC) BAZEL_CXX=$(ABS_CXX) bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_VALGRIND_FLAGS)
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
+	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_VALGRIND_FLAGS)

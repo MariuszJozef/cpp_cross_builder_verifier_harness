@@ -7,12 +7,12 @@ FROM ${BASE_IMAGE} AS light-builder-without-cross-compilers
 # Install core build toolchains, analysis tools, and utilities
 RUN apk update && apk add --no-cache \
     build-base \
+    openjdk21-jre-headless \
     gcc \
     g++ \
     clang \
     clang-extra-tools \
     compiler-rt \
-    lld \
     llvm \
     cppcheck \
     valgrind \
@@ -88,7 +88,9 @@ FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
 USER root
 RUN apk update && apk add --no-cache \
     gcc-arm-none-eabi \
+    g++-arm-none-eabi \
     newlib-arm-none-eabi \
+    lld \
     && rm -rf /var/cache/apk/*
 
 USER developer

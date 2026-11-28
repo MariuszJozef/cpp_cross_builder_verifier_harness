@@ -68,12 +68,15 @@ ifeq ($(INSIDE_CONTAINER),true)
     endif
 endif
 
+CROSS_ARCHES        := aarch64 armhf riscv64 cortexm
+QEMU_CROSS_ARCHES	:= aarch64 armhf riscv64
+
 # Resolve effective target architecture from MAKECMDGOALS (for pre-execution CLI validation)
-_GOAL_ARCH := $(strip $(foreach a,$(CROSS_ARCHES),$(if $(filter %-$(a),$(MAKECMDGOALS)),$(a))))
+_GOAL_ARCH      := $(strip $(foreach a,$(CROSS_ARCHES),$(if $(filter %-$(a),$(MAKECMDGOALS)),$(a))))
 _EFFECTIVE_ARCH := $(if $(_GOAL_ARCH),$(_GOAL_ARCH),$(ARCH))
 
-# Block user-space Linux cross-architectures on distros lacking target glibc/libstdc++ sysroots
-ifneq ($(filter $(USERSPACE_CROSS_ARCHES),$(_EFFECTIVE_ARCH)),)
+# Block user-space Linux cross-architectures on distros lacking target Linux sysroots (glibc or musl)
+ifneq ($(filter $(QEMU_CROSS_ARCHES),$(_EFFECTIVE_ARCH)),)
     ifneq ($(filter fedora arch alpine,$(GUEST_OS)),)
         $(warning *** [CLI WARNING] Architecture '$(_EFFECTIVE_ARCH)' requires a user-space Linux glibc/libstdc++ cross-sysroot.)
         $(warning *** [CLI WARNING] GUEST_OS='$(GUEST_OS)' only supports native x86_64 and bare-metal 'cortexm' (arm-none-eabi).)
@@ -89,19 +92,55 @@ ifeq ($(_EFFECTIVE_ARCH),cortexm)
     endif
 endif
 
-# Targets that require an active C++ target project in TARGET_DIR
-TARGETS_NEEDS_TARGET := \
-    host-% guest-% build run unit integration test \
+# Targets that require an active C++ target project in CPP_PROJECT_DIR
+TARGETS_NEED_CPP_PROJECT := \
+    host-% guest-% shell-dev build run unit integration test \
     cppcheck% %memcheck% %asan %tsan verify%
 
-ifneq ($(filter $(TARGETS_NEEDS_TARGET),$(MAKECMDGOALS)),)
-    # Exclude guest-ccache-* which only inspect/clear container ccache
-    ifeq ($(filter guest-ccache-%,$(MAKECMDGOALS)),)
-        ifeq ($(strip $(TARGET_DIR)),)
-            $(error [CLI ERROR] TARGET_DIR is not resolved. Symlink a target project to './source' (ln -sfn /path/to/project ./source) or pass TARGET_DIR=/path/to/project)
+ifneq ($(filter $(TARGETS_NEED_CPP_PROJECT),$(MAKECMDGOALS)),)
+    # Exclude the clean modifiers 'guest', 'guest-all' and guest-ccache-* which does ccache inspect/clear
+    ifeq ($(filter guest guest-all guest-ccache-%,$(MAKECMDGOALS)),)
+        ifeq ($(strip $(CPP_PROJECT_DIR)),)
+            $(warning *** [CLI WARNING] Select a target project to build, run, or verify:)
+            $(warning *** [CLI WARNING]     ln -sfn /path/to/project ./project_under_harness)
+            $(warning *** [CLI WARNING] or pass CPP_PROJECT_DIR=/path/to/project on CLI)
+            $(error [CLI ERROR] CPP_PROJECT_DIR is not resolved)
         endif
-        ifeq ($(wildcard $(TARGET_DIR)/.),)
-            $(error [CLI ERROR] TARGET_DIR='$(TARGET_DIR)' does not exist or is a broken symlink)
+        ifeq ($(wildcard $(CPP_PROJECT_DIR)/.),)
+            $(error [CLI ERROR] CPP_PROJECT_DIR='$(CPP_PROJECT_DIR)' does not exist or is a broken symlink)
+        endif
+    endif
+endif
+
+TARGETS_NEED_BUILD_FILES := \
+    host-build host-run host-unit host-integration host-test \
+    guest-build% guest-run% guest-unit% guest-integration% guest-test% \
+    build% run% unit% integration% test% %memcheck% %asan %tsan
+
+# $(1): $(BUILD_SYSTEM)
+# $(2): $(CPP_PROJECT_DIR)
+# $(3): the missing build script(s), i.e. 'CMakeLists.txt', 'MODULE.bazel' and/or BUILD.bazel
+define assert-missing-build-script
+    $(warning *** [CLI WARNING] Selected BUILD_SYSTEM=$(1) and)
+    $(warning *** [CLI WARNING] CPP_PROJECT_DIR=$(call relativize-tildeify,$(2)))
+    $(warning *** [CLI WARNING] but $(3) does not exist in CPP_PROJECT_DIR!)
+    $(error [CLI ERROR] Missing build script(s) in CPP_PROJECT_DIR)
+endef
+
+ifneq ($(filter $(TARGETS_NEED_BUILD_FILES),$(MAKECMDGOALS)),)
+    ifeq ($(BUILD_SYSTEM),cmake)
+        ifeq ($(wildcard $(CPP_PROJECT_DIR)/CMakeLists.txt),)
+            $(call assert-missing-build-script,$(BUILD_SYSTEM),$(CPP_PROJECT_DIR),CMakeLists.txt)
+        endif
+    else ifeq ($(BUILD_SYSTEM),bazel)
+        ifeq ($(wildcard $(CPP_PROJECT_DIR)/MODULE.bazel $(CPP_PROJECT_DIR)/BUILD.bazel),)
+            $(call assert-missing-build-script,$(BUILD_SYSTEM),$(CPP_PROJECT_DIR),MODULE.bazel nor BUILD.bazel)
+        endif
+        ifeq ($(wildcard $(CPP_PROJECT_DIR)/MODULE.bazel),)
+            $(call assert-missing-build-script,$(BUILD_SYSTEM),$(CPP_PROJECT_DIR),MODULE.bazel)
+        endif
+        ifeq ($(wildcard $(CPP_PROJECT_DIR)/BUILD.bazel),)
+            $(call assert-missing-build-script,$(BUILD_SYSTEM),$(CPP_PROJECT_DIR),BUILD.bazel)
         endif
     endif
 endif

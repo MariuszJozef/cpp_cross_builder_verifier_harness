@@ -181,8 +181,13 @@ define bazel-clean-routine
 		       [ -n "$$(find "$$root_dir" -mindepth 3 -maxdepth 3 -path "*/execroot/*" 2>/dev/null)" ]; }; }; then \
 			ROOT_SUFFIX=$$(basename "$$root_dir" | sed 's/^root_//'); \
 			$(call banner-bazel-clean,$$ROOT_SUFFIX,$(2)) \
-			bazel $(call bazel-startup,$$ROOT_SUFFIX) clean $(BAZEL_CMD_OPTS) \
-					$(call get-expunge-flag,$(2)) 2>/dev/null || true; \
+			if [ -d "$(CPP_PROJECT_DIR)" ]; then \
+				(cd "$(CPP_PROJECT_DIR)" && bazel $(call bazel-startup,$$ROOT_SUFFIX) clean $(BAZEL_CMD_OPTS) \
+					$(call get-expunge-flag,$(2))) 2>/dev/null || true; \
+			fi; \
+			if [ "$(2)" = "expunge" ]; then \
+				rm -rf "$$root_dir" 2>/dev/null || true; \
+			fi; \
 		fi; \
 	done
 endef
@@ -193,11 +198,12 @@ get-expunge-flag = $(if $(filter expunge,$(1)), --expunge)
 # Only wipes localized container scratchpads and either the ACTIVE Guest OS folder or all Guest OS folders, and possibly dependencies
 # $(1): literal unquoted text "delete_deps" to apply the flag --expunge, or dont_expunge (or anything else) to omit it
 define clean-guest
-	$(call clean-dir,\
-		/tmp/build \
-		$(ARTIFACT_BASE)/$(GUEST_OS)_$(OS_VER)_*) \
-	$(if $(WIPE_ALL_ARTIFACT_GUESTS_FROM_WITHIN_CONTAINER),\
-		$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE))) \
+	$(call clean-dir,/tmp/build) \
+	$(if $(CPP_PROJECT_NAME),\
+		$(call clean-dir,$(ARTIFACT_CTX)) \
+		$(if $(WIPE_ALL_ARTIFACT_GUESTS_FROM_WITHIN_CONTAINER),\
+			$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE))) \
+		rmdir --ignore-fail-on-non-empty $(ARTIFACT_BASE) 2>/dev/null || true;) \
 	$(if $(filter delete_deps,$(1)),\
 		$(call clean-dir,\
 			/tmp/cmake_3rdparty_cache/* \
@@ -207,21 +213,17 @@ endef
 # Delete build Debris & Cache on the Host Machine
 # $(1): literal unquoted text "delete_deps" to apply the flag --expunge, or dont_expunge (or anything else) to omit it
 define clean-host
-	$(call clean-dir,\
-		build \
-		$(ARTIFACT_BASE)/host_*) \
-	$(if $(WIPE_ALL_ARTIFACT_GUESTS_FROM_WITHIN_HOST),\
-		$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE))) \
+	$(call clean-dir,build) \
+	$(if $(CPP_PROJECT_NAME),\
+		$(call clean-dir,$(ARTIFACT_CTX)) \
+		$(if $(WIPE_ALL_ARTIFACT_GUESTS_FROM_WITHIN_HOST),\
+			$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE))) \
+		rmdir --ignore-fail-on-non-empty $(ARTIFACT_BASE) 2>/dev/null || true;) \
 	$(if $(filter delete_deps,$(1)),\
 		$(call clean-dir,\
 			external/* \
 			$(HOME)/.cache/bazel/$(PROJECT_NAME)/cache/*))
 endef
-
-# $(1): A path to be tildeified, made relative to project root, or both
-tildeify			= $(subst $(HOME),~,$(1))
-relativize 			= $(subst $(CURDIR)/,,$(1))
-relativize-tildeify = $(call tildeify,$(call relativize,$(1)))
 
 # The Validation Guard: Only output or run commands if the argument list contains real files!
 # $(1): file path to remove

@@ -19,11 +19,10 @@ MAKE_ARGS_GUEST = $(MAKE_ARGS_HOST) \
                     _IS_EPHEMERAL=$(_IS_EPHEMERAL) \
                     _SYNOPSIS_FIRED=$(_SYNOPSIS_FIRED)
 
-ifeq ($(ARCH),native)
-    # Probes host workstation hardware dynamically (typically outputs x86_64)
+ifeq ($(_EFFECTIVE_ARCH),native)
     RUN_ARCH := $(shell uname -m)
 else
-    RUN_ARCH := $(ARCH)
+    RUN_ARCH := $(_EFFECTIVE_ARCH)
 endif
 
 PLATFORM_DIR := $(BUILD_SYSTEM)_$(COMPILER)/cpp$(CPP_VER)/$(RUN_ARCH)
@@ -44,7 +43,7 @@ FLAT_SUBDIR_TOKEN   = $(subst /,_,$(OUT_SUBDIR))
 
 ifeq ($(INSIDE_CONTAINER),true)
     # In container, build intermediates are isolated into /tmp; only useful artifacts are projected back to host
-    OUT_DIR         = /tmp/build/$(OUT_SUBDIR)
+    OUT_DIR         = /tmp/build/$(CPP_PROJECT_NAME)/$(OUT_SUBDIR)
 
 # DO NOT move Bazel variables and macro function to bazel.mk which is conditionally included only when BUILD_SYSTEM=bazel.
 # BAZEL_ROOT_BASE, bazel-startup, BAZEL_CMD_OPTS are needed by clean-routine in common.mk irrespective of BUILD_SYSTEM
@@ -53,7 +52,8 @@ ifeq ($(INSIDE_CONTAINER),true)
     # $(1): one of the possible values of SANITIZER except mem: none, asan, tsan; or instead of mem: mem_$(VALGRIND_TOOL)
     bazel-startup   = \
         --output_user_root=$(BAZEL_ROOT_BASE)/root_$(1) \
-        --install_base=$(BAZEL_ROOT_BASE)/install_base \
+        --install_base=$(BAZEL_ROOT_BASE)/install_base_$(GUEST_OS)_$(OS_VER) \
+        $(BAZEL_ALPINE_FLAGS) \
         --bazelrc=/workspace/harness/.bazelrc
 
     BAZEL_CMD_OPTS 	:= \
@@ -61,10 +61,11 @@ ifeq ($(INSIDE_CONTAINER),true)
         --repository_cache=$(BAZEL_ROOT_BASE)/cache \
         --lockfile_mode=off
 
-    ENV_CTX         := $(GUEST_OS)_$(OS_VER)_$(RUN_ARCH)
+    ENV_CTX1        := $(GUEST_OS)_$(OS_VER)
+    ENV_CTX2        := $(ENV_CTX1)_$(RUN_ARCH)
 else
 	# Ensure conditional assignment '?=' to allow terminal command-line or environment overrides
-    OUT_DIR         ?= ./build/$(OUT_SUBDIR)
+    OUT_DIR         ?= ./build/$(CPP_PROJECT_NAME)/$(OUT_SUBDIR)
 
 # DO NOT move Bazel variables and macro function to bazel.mk which is conditionally included only when BUILD_SYSTEM=bazel.
 # BAZEL_ROOT_BASE, bazel-startup, BAZEL_CMD_OPTS are needed by clean-routine in common.mk irrespective of BUILD_SYSTEM
@@ -74,6 +75,7 @@ else
     bazel-startup   = \
         --output_user_root=$(BAZEL_ROOT_BASE)/root_$(1) \
         --install_base=$(BAZEL_ROOT_BASE)/install_base \
+        $(BAZEL_ALPINE_FLAGS) \
         --bazelrc=$(CURDIR)/.bazelrc
 
     BAZEL_CMD_OPTS  := \
@@ -82,14 +84,16 @@ else
         --lockfile_mode=off
 
     ifeq ($(_IS_EPHEMERAL),true)
-		ENV_CTX     = $(GUEST_OS)_$(OS_VER)_$(RUN_ARCH)
+        ENV_CTX1    = $(GUEST_OS)_$(OS_VER)
+        ENV_CTX2    = $(ENV_CTX1)_$(RUN_ARCH)
 	else
-		ENV_CTX     = host_$(RUN_ARCH)
+        ENV_CTX1    = host
+        ENV_CTX2    = $(ENV_CTX1)_$(RUN_ARCH)
 	endif
 endif
 
-ARTIFACT_BASE	    := artifacts
-ARTIFACT_CTX 	    = $(ARTIFACT_BASE)/$(ENV_CTX)
+ARTIFACT_BASE	    := artifacts/$(CPP_PROJECT_NAME)
+ARTIFACT_CTX 	    = $(ARTIFACT_BASE)/$(ENV_CTX1)
 ARTIFACT_SUBBASE    = $(ARTIFACT_CTX)/$(OUT_SUBDIR)
 ARTIFACT_BIN 	    = $(ARTIFACT_SUBBASE)/bin
 ARTIFACT_LIB 	    = $(ARTIFACT_SUBBASE)/lib

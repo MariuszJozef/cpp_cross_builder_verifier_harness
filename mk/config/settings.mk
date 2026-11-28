@@ -16,28 +16,12 @@ MISRA               ?= false
 CPPCHECK            ?= cppcheck
 VALGRIND            ?= valgrind
 VERIFY_LOG_DIR      ?= logs
+FORMAT_CPP_PROJECT  ?= false
 
 # Number of CPU cores to leave completely idle for host system responsiveness during heavy matrix compilations
 SPARE_PROCS         ?= 5
 # Force single-threaded execution (NPROCS = 1) for trace debugging. (See calculation in mk/rules/common.mk)
 FORCE_NPROCS_EQ_1   ?= false
-
-# Resolve external C++ target directory:
-# - Inside container: mounted at /workspace/target
-# - On host: CLI override TARGET_DIR=..., or symlink ./source, or parent dir (submodule mode)
-ifeq ($(INSIDE_CONTAINER),true)
-    TARGET_DIR ?= /workspace/target
-else
-    ifeq ($(origin TARGET_DIR),undefined)
-        ifneq ($(wildcard $(CURDIR)/source),)
-            TARGET_DIR := $(realpath $(CURDIR)/source)
-        else ifneq ($(wildcard $(CURDIR)/../CMakeLists.txt $(CURDIR)/../MODULE.bazel $(CURDIR)/../BUILD.bazel),)
-            TARGET_DIR := $(abspath $(CURDIR)/..)
-        endif
-    else
-        override TARGET_DIR := $(realpath $(TARGET_DIR))
-    endif
-endif
 
 # ==============================================================================
 # Image, container, and compose service names for docker-compose.yaml
@@ -90,6 +74,7 @@ override MISRA              := $(shell echo "$(MISRA)" | tr '[:upper:]' '[:lower
 override FORCE_NPROCS_EQ_1  := $(shell echo "$(FORCE_NPROCS_EQ_1)" | tr '[:upper:]' '[:lower:]')
 override CTEST_NOT_GTEST    := $(shell echo "$(CTEST_NOT_GTEST)" | tr '[:upper:]' '[:lower:]')
 override VERIFY_LOG_DIR     := $(shell echo "$(VERIFY_LOG_DIR)" | tr '[:upper:]' '[:lower:]')
+override FORMAT_CPP_PROJECT := $(shell echo "$(FORMAT_CPP_PROJECT)" | tr '[:upper:]' '[:lower:]')
 
 # Do not enforce lowercase for CPPCHECK nor VALGRIND;
 # if either is installed in a non-standard location, user can supply their (case-specific) path on CLI, e.g.:
@@ -140,6 +125,10 @@ ifeq ($(filter true false,$(CTEST_NOT_GTEST)),)
     $(error [CONFIGURATION ERROR] Invalid CTEST_NOT_GTEST flag value '$(CTEST_NOT_GTEST)'. Expected [true, false])
 endif
 
+ifeq ($(filter true false,$(FORMAT_CPP_PROJECT)),)
+    $(error [CONFIGURATION ERROR] Invalid FORMAT_CPP_PROJECT flag value '$(FORMAT_CPP_PROJECT)'. Expected [true, false])
+endif
+
 # ==============================================================================
 # Validate OS_VER for chosen GUEST_OS
 # ==============================================================================
@@ -181,7 +170,4 @@ else
 endif
 
 # Export these variables directly into the shell environment memory table.
-export TARGET_DIR IMAGE_BUILDER IMAGE_RUNTIME CONTAINER_BUILDER CONTAINER_RUNTIME BASE_IMAGE TARGET_STAGE
-
-CROSS_ARCHES            := aarch64 armhf riscv64 cortexm
-USERSPACE_CROSS_ARCHES  := aarch64 armhf riscv64
+export IMAGE_BUILDER IMAGE_RUNTIME CONTAINER_BUILDER CONTAINER_RUNTIME BASE_IMAGE TARGET_STAGE

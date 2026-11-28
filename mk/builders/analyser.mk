@@ -92,9 +92,14 @@ untabify:
 # You may apply .clang-format before git commit (hooked to .pre-commit-config.yml)
 format: untabify
 	@$(call banner-line1,Applying clang-format across C++ translation units)
-	@if command -v clang-format >/dev/null 2>&1; then \
-		find $(SRC_DIRS) -type f \( -name "*.cpp" -o -name "*.hpp" \) -exec clang-format -i -style=file {} +; \
+	@if [ "$(FORMAT_CPP_PROJECT)" != "true" ]; then \
+		echo ">>> FORMAT_CPP_PROJECT=false; skipping external C++ formatting."; \
+	elif [ ! -w "$(CPP_PROJECT_DIR)" ]; then \
+		echo ">>> [WARNING] $(CPP_PROJECT_DIR) is read-only; skipping clang-format."; \
+	elif command -v clang-format >/dev/null 2>&1; then \
+		find $(SRC_DIRS) -type f \( -name "*.cpp" -o -name "*.hpp" \) \
+			-exec clang-format -i -style=file:$(CURDIR)/.clang-format {} +; \
 		echo "[SUCCESS] Code styling harmonized via local clang-format."; \
 	else \
-		echo "[WARNING] clang-format binary not found on your host path. Skipping style sweep."; \
+		echo "[WARNING] clang-format binary not found. Skipping style sweep."; \
 	fi

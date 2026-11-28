@@ -1,0 +1,20 @@
+# List of C++ projects to select by <number> that corresponding to project path below:
+#
+#     make -f Makefile.host symlink-project <number>
+#
+# Comments (#) and blank lines are ignored.
+
+# 1
+../mere_cpp_demo/baremetal_cortexm
+
+# 2
+../mere_cpp_demo/linux_aarch64_armhf_riscv64
+
+# 3
+../mere_cpp_demo/linux_musl_vs_glibc
+
+# 4
+../mere_cpp_demo/linux_x86_64_bazel_compliant
+
+# 5
+../mere_cpp_demo/linux_x86_64_bazel_non_compliant

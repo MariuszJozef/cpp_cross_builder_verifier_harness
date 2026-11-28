@@ -81,19 +81,34 @@ USER developer
 # ==============================================================================
 FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
 USER root
+# Install cross-toolchains in two halves so xbps-remove -O clears the .xbps cache halfway through to prevent running out of space
+# Part 1: aarch64 + armhf
 RUN set -e; \
     xbps-install -Sy; \
     if echo "${BASE_IMAGE}" | grep -q "musl"; then \
         xbps-install -y \
             cross-aarch64-linux-musl \
             cross-armv7l-linux-musleabihf \
+            lld; \
+    else \
+        xbps-install -y \
+            cross-aarch64-linux-gnu \
+            cross-arm-linux-gnueabihf \
+            lld; \
+    fi; \
+    xbps-remove -O; \
+    rm -rf /var/cache/xbps/*
+
+# Part 2: riscv64 + cortex-m + qemu
+RUN set -e; \
+    xbps-install -Sy; \
+    if echo "${BASE_IMAGE}" | grep -q "musl"; then \
+        xbps-install -y \
             cross-riscv64-linux-musl \
             cross-arm-none-eabi \
             qemu-user-static; \
     else \
         xbps-install -y \
-            cross-aarch64-linux-gnu \
-            cross-arm-linux-gnueabihf \
             cross-riscv64-linux-gnu \
             cross-arm-none-eabi \
             qemu-user-static; \

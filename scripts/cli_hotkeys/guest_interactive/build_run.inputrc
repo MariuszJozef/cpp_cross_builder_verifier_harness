@@ -10,41 +10,34 @@
 #       for f in scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
 #
 # 2. Paste a chosen command (from below options) into the terminal prompt:
-#       ctrl+x, 0
-#       ctrl+x, 1
-#       ctrl+x, 2
-#       ctrl+x, 3
-#       ctrl+x, 4
+#       ctrl+x, bcgd0
+#       ctrl+x, rcgd0
+#       ctrl+x, bbcr0
+#       ctrl+x, rbcr0
 #
 # 3. Modify some parameters if need be, press Enter to run it!
 # ==============================================================================
 
-# Run a meta test whose name contains 'nuke'
-# ctrl+x, 0
-# "\C-x0": ""
+# Build Cmake Gcc Debug
+# ctrl+x, bcgd
+# "\C-xbcgd": "make -f Makefile.guest build BUILD_SYSTEM=cmake COMPILER=gcc CPP_VER=17 BUILD_TYPE=Debug"
 
 # ------------------------------------------------------------------------------
 
-# Run a meta test whose name does not contain 'nuke'
-# ctrl+x, 1
-# "\C-x1": "make -f Makefile.guest build BUILD_SYSTEM=make COMPILER=gcc CPP_VER=17 BUILD_TYPE=Debug"
+# Run Cmake Gcc Debug
+# ctrl+x, rcgd
+# "\C-xrcgd": "make -f Makefile.guest run BUILD_SYSTEM=cmake COMPILER=gcc CPP_VER=17 BUILD_TYPE=Debug"
 
 # ------------------------------------------------------------------------------
 
-# Run the main program in interactive container for the given compilation configuration
-# ctrl+x, 2
-"\C-x2": "make -f Makefile.guest run BUILD_SYSTEM=make COMPILER=gcc CPP_VER=17 BUILD_TYPE=Debug"
+# Build Bazel Clang Release
+# ctrl+x, bbcr
+# "\C-xbbcr": "make -f Makefile.guest build BUILD_SYSTEM=bazel COMPILER=clang CPP_VER=23 BUILD_TYPE=release OPT_LEVEL=1"
 
 # ------------------------------------------------------------------------------
 
-# Run the main program in interactive container for the given compilation configuration
-# ctrl+x, 3
-"\C-x3": "make -f Makefile.guest run BUILD_SYSTEM=cmake COMPILER=gcc CPP_VER=20 BUILD_TYPE=Debug"
-
-# ------------------------------------------------------------------------------
-
-# Test the main program in interactive container for the given compilation configuration
-# ctrl+x, 4
-"\C-x4": "make -f Makefile.guest test BUILD_SYSTEM=bazel COMPILER=clang CPP_VER=23 BUILD_TYPE=Release OPT_LEVEL=3"
+# Run Bazel Clang Release
+# ctrl+x, rbcr
+# "\C-xrbcr": "make -f Makefile.guest run BUILD_SYSTEM=bazel COMPILER=clang CPP_VER=23 BUILD_TYPE=release OPT_LEVEL=1"
 
 # ------------------------------------------------------------------------------
