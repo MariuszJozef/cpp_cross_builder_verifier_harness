@@ -72,20 +72,31 @@ CROSS_ARCHES        := aarch64 armhf riscv64 cortexm
 QEMU_CROSS_ARCHES	:= aarch64 armhf riscv64
 
 # Resolve effective target architecture from MAKECMDGOALS (for pre-execution CLI validation)
-_GOAL_ARCH      := $(strip $(foreach a,$(CROSS_ARCHES),$(if $(filter %-$(a),$(MAKECMDGOALS)),$(a))))
-_EFFECTIVE_ARCH := $(if $(_GOAL_ARCH),$(_GOAL_ARCH),$(ARCH))
+# Loop a over CROSS_ARCHES; when e.g. MAKECMDGOALS is build-riscv64, filter matches %-$(a) for a = riscv64 --> ARCH
+_GOAL_ARCH := $(strip $(foreach a,$(CROSS_ARCHES),$(if $(filter %-$(a),$(MAKECMDGOALS)),$(a))))
+ifneq ($(_GOAL_ARCH),)
+    override ARCH := $(_GOAL_ARCH)
+endif
+
+ifeq ($(ARCH),riscv64)
+    ifeq ($(GUEST_OS)-$(OS_VER)-$(COMPILER),void-musl-gcc)
+        $(warning *** [CLI WARNING] Prebuilt riscv64-linux-musl-g++ in void:musl is glibc-hosted.)
+        $(error [CLI ERROR] Use COMPILER=clang for riscv64 on void:musl, or use GUEST_OS=void OS_VER=glibc / GUEST_OS=ubuntu for GCC.)
+    endif
+endif
 
 # Block user-space Linux cross-architectures on distros lacking target Linux sysroots (glibc or musl)
-ifneq ($(filter $(QEMU_CROSS_ARCHES),$(_EFFECTIVE_ARCH)),)
+ifneq ($(filter $(QEMU_CROSS_ARCHES),$(ARCH)),)
     ifneq ($(filter fedora arch alpine,$(GUEST_OS)),)
-        $(warning *** [CLI WARNING] Architecture '$(_EFFECTIVE_ARCH)' requires a user-space Linux glibc/libstdc++ cross-sysroot.)
+        $(warning *** [CLI WARNING] Architecture '$(ARCH)' requires a user-space Linux glibc/libstdc++/musl cross-sysroot.)
+        $(warning *** [CLI WARNING] Available GUEST_OS that build '$(ARCH)' are: Ubuntu, Void (OS_VER=musl|glibc))
         $(warning *** [CLI WARNING] GUEST_OS='$(GUEST_OS)' only supports native x86_64 and bare-metal 'cortexm' (arm-none-eabi).)
-        $(error [CLI ERROR] Unsupported target architecture '$(_EFFECTIVE_ARCH)' for GUEST_OS='$(GUEST_OS)'. Use GUEST_OS=ubuntu or GUEST_OS=void.)
+        $(error [CLI ERROR] Unsupported target architecture '$(ARCH)' for GUEST_OS='$(GUEST_OS)'. Use GUEST_OS=ubuntu or GUEST_OS=void.)
     endif
 endif
 
 # Block runtime, test, sanitizer, and valgrind goals on bare-metal cortexm
-ifeq ($(_EFFECTIVE_ARCH),cortexm)
+ifeq ($(ARCH),cortexm)
     ifneq ($(filter %run% %test% %unit% %integration% %asan% %tsan% %memcheck%,$(MAKECMDGOALS)),)
         $(warning *** [CLI WARNING] Bare-metal 'cortexm' (arm-none-eabi) has no OS kernel or POSIX runtime.)
         $(error [CLI ERROR] Runtime/test targets are unsupported for 'cortexm'. Only build targets ('guest-build-cortexm', 'build-cortexm') are allowed.)

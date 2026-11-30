@@ -79,6 +79,7 @@ USER developer
 # ==============================================================================
 # STAGE 2: CROSS-COMPILATION EXTENSION (Heavy Layer)
 # ==============================================================================
+ARG BASE_IMAGE=voidlinux/voidlinux:latest
 FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
 USER root
 # Install cross-toolchains in two halves so xbps-remove -O clears the .xbps cache halfway through to prevent running out of space
@@ -104,9 +105,18 @@ RUN set -e; \
     xbps-install -Sy; \
     if echo "${BASE_IMAGE}" | grep -q "musl"; then \
         xbps-install -y \
-            cross-riscv64-linux-musl \
             cross-arm-none-eabi \
             qemu-user-static; \
+        mkdir -p /opt/riscv64-linux-musl-cross; \
+        curl -fSL "https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--musl--stable-2024.05-1.tar.xz" \
+            | tar -xJ --strip-components=1 -C /opt/riscv64-linux-musl-cross; \
+        for tool in /opt/riscv64-linux-musl-cross/bin/riscv64-buildroot-linux-musl-*; do \
+            base=$(basename "$tool"); \
+            ln -sf "$tool" "/usr/local/bin/$base"; \
+            ln -sf "$tool" "/usr/local/bin/$(echo "$base" | sed 's/buildroot-//')"; \
+        done; \
+        ln -sfn /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot /usr/riscv64-linux-musl; \
+        ln -sf libc.so /usr/riscv64-linux-musl/lib/ld-musl-riscv64.so.1; \
     else \
         xbps-install -y \
             cross-riscv64-linux-gnu \

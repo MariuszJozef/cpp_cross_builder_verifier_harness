@@ -20,13 +20,11 @@ endif
 ifeq ($(INSIDE_CONTAINER),true)
     BIN_DIR 				:= /tmp/symlinks/bazel-bin$(BAZEL_PKG_DIR)
     LIB_DIR 				:= /tmp/symlinks/bazel-bin
-
     # Placed inside the transient symlinks layer so it auto-destructs on session exit!
     STAMP_FILE_GUEST_DEV	= /tmp/symlinks/bazel-bin/.stamp_guest_dev_$(FLAT_SUBDIR_TOKEN)
 else
     BIN_DIR 				:= bazel-bin$(BAZEL_PKG_DIR)
     LIB_DIR 				:= bazel-bin
-
     STAMP_FILE_HOST      	= bazel-bin/.stamp_host_$(FLAT_SUBDIR_TOKEN)
 endif
 
@@ -46,17 +44,19 @@ BAZEL_CLANG_FLAGS 			:= $(strip $(if $(filter clang,$(COMPILER)),\
 
 IS_CLANG_CROSS_COMPILER		:= $(strip $(CLANG_CROSS_TARGET_KWARG))
 IS_CLANG_CORTEXM_COMPILER 	:= $(and $(filter clang,$(COMPILER)),$(filter cortexm,$(ARCH)))
-BAZEL_CLANG_CROSS_FLAGS   	:= $(strip $(if $(IS_CLANG_CROSS_COMPILER),\
-								--copt="$(strip $(CLANG_CROSS_TARGET_KWARG))" \
-								--cxxopt="$(strip $(CLANG_CROSS_TARGET_KWARG))"))
-BAZEL_CLANG_CROSS_LINKOPTS	:= $(if $(IS_CLANG_CROSS_COMPILER),--linkopt="$(IS_CLANG_CROSS_COMPILER)")
+IS_ANY_CLANG_CROSS        	:= $(or $(IS_CLANG_CORTEXM_COMPILER),$(strip $(IS_CLANG_CROSS_COMPILER)))
+BAZEL_CLANG_CROSS_FLAGS    	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG)),--copt="$(flag)" --cxxopt="$(flag)")
+BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(RISCV64_CLANG_LDFLAGS)),--linkopt="$(flag)")
 
-# Clang++ wrapper for bare-metal cortexm so Bazel's unix_cc_toolchain
-# discovers /usr/arm-none-eabi/... as builtin include directories during toolchain probing.
-define ensure-clang-cortexm-wrapper
+# Clang++ wrapper for cross-compilation (cortexm, aarch64, armhf, riscv64) so Bazel's
+# unix_cc_toolchain discovers target sysroot headers as builtin include directories during probing.
+define ensure-clang-cross-wrapper
 	$(if $(IS_CLANG_CORTEXM_COMPILER),\
-		printf '#!/bin/sh\nexec $(ABS_CXX) -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE) "$$@"\n' > /tmp/clang-cortexm && \
-		chmod +x /tmp/clang-cortexm && )
+		printf '#!/bin/sh\nexec $(ABS_CXX) -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE) "$$@"\n' > /tmp/clang-cross && \
+		chmod +x /tmp/clang-cross && ,\
+	$(if $(strip $(IS_CLANG_CROSS_COMPILER)),\
+		printf '#!/bin/sh\nexec $(ABS_CXX) $(CLANG_CROSS_TARGET_KWARG) "$$@"\n' > /tmp/clang-cross && \
+		chmod +x /tmp/clang-cross && ))
 endef
 
 IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
@@ -70,9 +70,8 @@ BAZEL_GCC_CORTEXM_LINKOPTS	:= $(if $(IS_GCC_CORTEXM_COMPILER),--linkopt="-B$(ARM
 BAZEL_SAN_LINKOPTS    	:= $(foreach flag,$(strip $(SANITIZER_FLAGS)),--linkopt="$(flag)")
 BAZEL_CORTEXM_LINKOPTS 	:= $(foreach flag,$(strip $(CORTEXM_LDFLAGS)),--linkopt="$(flag)")
 
-EFFECTIVE_BAZEL_CC      := $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(ABS_CC))
-EFFECTIVE_BAZEL_CC  	:= $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(if $(IS_CLANG_CORTEXM_COMPILER),/tmp/clang-cortexm,$(ABS_CC)))
-EFFECTIVE_BAZEL_CXX 	:= $(if $(IS_CLANG_CORTEXM_COMPILER),/tmp/clang-cortexm,$(ABS_CXX))
+EFFECTIVE_BAZEL_CC  	:= $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CC)))
+EFFECTIVE_BAZEL_CXX 	:= $(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CXX))
 
 BAZEL_CXXFLAGS := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CXXFLAGS)),$(CXXFLAGS))
 BAZEL_CFLAGS   := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CFLAGS)),$(CFLAGS))
@@ -118,38 +117,38 @@ BAZEL_STARTUP 		:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
 # 	bazel $(BAZEL_STARTUP) test  <target> $(BAZEL_CMD_OPTS)
 .bazel-build:
 	$(banner-bazel-build)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) build //... $(BAZEL_BUILD_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run: host-build` and `.run: build, therefore avoid double build dependence
 .bazel-run:
 	$(banner-bazel-run)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_RUN_FLAGS); \
 	$(banner-status-sanitizer)
 
 .bazel-unit:
 	$(banner-bazel-unit)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_UNIT_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-integration:
 	$(banner-bazel-integration)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_INTEG_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-test:
 	$(banner-bazel-test)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_TEST_TARGET) $(BAZEL_TEST_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run-memcheck: host-build` and `.run-memcheck: build`
 .memcheck-bazel:
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cortexm-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_VALGRIND_FLAGS)

@@ -1,7 +1,10 @@
 # ==============================================================================
 # Local and Cross-Compiler Resolution
 # ==============================================================================
-IS_MUSL_TARGET := $(if $(or $(filter alpine,$(GUEST_OS)),$(and $(filter void,$(GUEST_OS)),$(filter musl,$(OS_VER)))),true)
+IS_VOID_MUSL    := $(and $(filter void,$(GUEST_OS)),$(filter musl,$(OS_VER)))
+IS_MUSL_TARGET  := $(if $(or $(filter alpine,$(GUEST_OS)),$(IS_VOID_MUSL)),true)
+IS_GCC          := $(filter gcc,$(COMPILER))
+IS_CLANG        := $(filter clang,$(COMPILER))
 
 ifeq ($(ARCH),native)
     CXX             = $(if $(filter gcc,$(COMPILER)),g++,clang++)
@@ -48,22 +51,46 @@ else
         TARGET_TRIPLET  := $(if $(IS_MUSL_TARGET),armv7l-linux-musleabihf,arm-linux-gnueabihf)
         QEMU_RUNNER     := qemu-arm-static
     else ifeq ($(ARCH),riscv64)
-        TARGET_TRIPLET  := $(if $(IS_MUSL_TARGET),riscv64-linux-musl,riscv64-linux-gnu)
+        RISCV64_BOOTLIN_DIR     := $(wildcard /opt/riscv64-linux-musl-cross)
+        RISCV64_CLANG_EXTRA     := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                                    --sysroot=/usr/riscv64-linux-musl --gcc-toolchain=$(RISCV64_BOOTLIN_DIR)))
+        RISCV64_CLANG_LDFLAGS   := $(strip $(if $(and $(IS_CLANG),$(RISCV64_BOOTLIN_DIR)),\
+                                    -fuse-ld=lld -static))
+
+        TARGET_TRIPLET  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                            riscv64-buildroot-linux-musl,\
+                            $(if $(IS_MUSL_TARGET),\
+                                riscv64-linux-musl,\
+                                riscv64-linux-gnu)))
         QEMU_RUNNER     := qemu-riscv64-static
     endif
 
-    CXX             = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-g++,clang++ --target=$(TARGET_TRIPLET))
-    CC              = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-gcc,clang --target=$(TARGET_TRIPLET))
-    AR              = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-ar,llvm-ar)
-    QEMU_LD_PREFIX  := /usr/$(TARGET_TRIPLET)
+    CXX = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-g++,clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
+    CC  = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-gcc,clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
+    AR  = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-ar,llvm-ar)
+
+#     CXX = $(if $(filter gcc,$(COMPILER)),\
+#             $(TARGET_TRIPLET)-g++,\
+#             clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
+#     CC  = $(if $(filter gcc,$(COMPILER)),\
+#             $(TARGET_TRIPLET)-gcc,\
+#             clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
+#     AR  = $(if $(filter gcc,$(COMPILER)),\
+#             $(TARGET_TRIPLET)-ar,\
+#             llvm-ar)
+
+    # Void's musl.cc tarball extracts into /opt/riscv64-linux-musl-cross/riscv64-linux-musl, not /usr/**
+    # check whether /usr/$(TARGET_TRIPLET) exists on disk
+#     QEMU_LD_PREFIX  := $(or $(wildcard /usr/$(TARGET_TRIPLET)),/opt/$(TARGET_TRIPLET)-cross/$(TARGET_TRIPLET))
+#     QEMU_LD_PREFIX  := /usr/$(TARGET_TRIPLET)
+    QEMU_LD_PREFIX  := /usr/$(if $(RISCV64_BOOTLIN_DIR),riscv64-linux-musl,$(TARGET_TRIPLET))
     CORTEXM_FLAGS   :=
 endif
-
 # Export the execution runner token globally so child sub-makes can read it transitively
 export QEMU_RUNNER QEMU_LD_PREFIX
 
 # Extracts "--target=..." for Clang cross-compilation (evaluates to empty for GCC or native Clang builds)
-CLANG_CROSS_TARGET_KWARG := $(word 2,$(CXX))
+CLANG_CROSS_TARGET_KWARG := $(wordlist 2,99,$(CXX))
 
 # C++ Standard detection: map C++ version for CMake (2a -> 20)
 CMAKE_CPP_VER := $(CPP_VER)
@@ -159,7 +186,7 @@ SANITIZER_FLAGS = $(if $(filter asan,$(SANITIZER)),$(ACTIVE_ASAN_FLAGS),\
 # ==============================================================================
 CFLAGS      = $(WARN_COMMON) $(OPT_FLAGS) $(CORTEXM_CFLAGS)
 CXXFLAGS    = $(WARN_COMMON) $(WARN_CXX_ONLY) $(OPT_FLAGS) $(SANITIZER_FLAGS) $(CORTEXM_CFLAGS)
-LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS)
+LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_CLANG_LDFLAGS)
 
 # ==============================================================================
 # PATHS TO EXPORT

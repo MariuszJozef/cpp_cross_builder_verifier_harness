@@ -19,10 +19,10 @@ MAKE_ARGS_GUEST = $(MAKE_ARGS_HOST) \
                     _IS_EPHEMERAL=$(_IS_EPHEMERAL) \
                     _SYNOPSIS_FIRED=$(_SYNOPSIS_FIRED)
 
-ifeq ($(_EFFECTIVE_ARCH),native)
+ifeq ($(ARCH),native)
     RUN_ARCH := $(shell uname -m)
 else
-    RUN_ARCH := $(_EFFECTIVE_ARCH)
+    RUN_ARCH := $(ARCH)
 endif
 
 PLATFORM_DIR := $(BUILD_SYSTEM)_$(COMPILER)/cpp$(CPP_VER)/$(RUN_ARCH)
