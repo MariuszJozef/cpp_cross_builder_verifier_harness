@@ -54,8 +54,8 @@ else
         RISCV64_BOOTLIN_DIR     := $(wildcard /opt/riscv64-linux-musl-cross)
         RISCV64_CLANG_EXTRA     := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
                                     --sysroot=/usr/riscv64-linux-musl --gcc-toolchain=$(RISCV64_BOOTLIN_DIR)))
-        RISCV64_CLANG_LDFLAGS   := $(strip $(if $(and $(IS_CLANG),$(RISCV64_BOOTLIN_DIR)),\
-                                    -fuse-ld=lld -static))
+        RISCV64_BOOTLIN_LDFLAGS := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                                        $(if $(IS_CLANG),-fuse-ld=lld) -static))
 
         TARGET_TRIPLET  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
                             riscv64-buildroot-linux-musl,\
@@ -65,24 +65,18 @@ else
         QEMU_RUNNER     := qemu-riscv64-static
     endif
 
-    CXX = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-g++,clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
-    CC  = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-gcc,clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
-    AR  = $(if $(filter gcc,$(COMPILER)),$(TARGET_TRIPLET)-ar,llvm-ar)
-
-#     CXX = $(if $(filter gcc,$(COMPILER)),\
-#             $(TARGET_TRIPLET)-g++,\
-#             clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
-#     CC  = $(if $(filter gcc,$(COMPILER)),\
-#             $(TARGET_TRIPLET)-gcc,\
-#             clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA))
-#     AR  = $(if $(filter gcc,$(COMPILER)),\
-#             $(TARGET_TRIPLET)-ar,\
-#             llvm-ar)
+    CXX = $(strip $(if $(filter gcc,$(COMPILER)),\
+            $(TARGET_TRIPLET)-g++,\
+            clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA)))
+    CC  = $(strip $(if $(filter gcc,$(COMPILER)),\
+            $(TARGET_TRIPLET)-gcc,\
+            clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA)))
+    AR  = $(strip $(if $(filter gcc,$(COMPILER)),\
+            $(TARGET_TRIPLET)-ar,\
+            llvm-ar))
 
     # Void's musl.cc tarball extracts into /opt/riscv64-linux-musl-cross/riscv64-linux-musl, not /usr/**
     # check whether /usr/$(TARGET_TRIPLET) exists on disk
-#     QEMU_LD_PREFIX  := $(or $(wildcard /usr/$(TARGET_TRIPLET)),/opt/$(TARGET_TRIPLET)-cross/$(TARGET_TRIPLET))
-#     QEMU_LD_PREFIX  := /usr/$(TARGET_TRIPLET)
     QEMU_LD_PREFIX  := /usr/$(if $(RISCV64_BOOTLIN_DIR),riscv64-linux-musl,$(TARGET_TRIPLET))
     CORTEXM_FLAGS   :=
 endif
@@ -186,7 +180,7 @@ SANITIZER_FLAGS = $(if $(filter asan,$(SANITIZER)),$(ACTIVE_ASAN_FLAGS),\
 # ==============================================================================
 CFLAGS      = $(WARN_COMMON) $(OPT_FLAGS) $(CORTEXM_CFLAGS)
 CXXFLAGS    = $(WARN_COMMON) $(WARN_CXX_ONLY) $(OPT_FLAGS) $(SANITIZER_FLAGS) $(CORTEXM_CFLAGS)
-LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_CLANG_LDFLAGS)
+LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_BOOTLIN_LDFLAGS)
 
 # ==============================================================================
 # PATHS TO EXPORT

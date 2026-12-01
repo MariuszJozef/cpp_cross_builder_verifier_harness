@@ -106,8 +106,13 @@ RUN set -e; \
     if echo "${BASE_IMAGE}" | grep -q "musl"; then \
         xbps-install -y \
             cross-arm-none-eabi \
-            qemu-user-static; \
-        mkdir -p /opt/riscv64-linux-musl-cross; \
+            qemu-user-static \
+            xz \
+            zstd; \
+        mkdir -p  /opt/glibc-compat /opt/riscv64-linux-musl-cross; \
+        GLIBC_PKG=$(curl -sSL "https://repo-default.voidlinux.org/current/" | grep -oE 'glibc-[0-9._]+\.x86_64\.xbps"' | tr -d '"' | head -n 1); \
+        test -n "${GLIBC_PKG}"; \
+        curl -fSL "https://repo-default.voidlinux.org/current/${GLIBC_PKG}" | tar --zstd -xf - -C /opt/glibc-compat; \
         curl -fSL "https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--musl--stable-2024.05-1.tar.xz" \
             | tar -xJ --strip-components=1 -C /opt/riscv64-linux-musl-cross; \
         for tool in /opt/riscv64-linux-musl-cross/bin/riscv64-buildroot-linux-musl-*; do \
@@ -116,7 +121,9 @@ RUN set -e; \
             ln -sf "$tool" "/usr/local/bin/$(echo "$base" | sed 's/buildroot-//')"; \
         done; \
         ln -sfn /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot /usr/riscv64-linux-musl; \
+        ln -sfn /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl /usr/local/riscv64-buildroot-linux-musl; \
         ln -sf libc.so /usr/riscv64-linux-musl/lib/ld-musl-riscv64.so.1; \
+        ln -sf /opt/glibc-compat/usr/lib/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2; \
     else \
         xbps-install -y \
             cross-riscv64-linux-gnu \
@@ -126,6 +133,7 @@ RUN set -e; \
     xbps-remove -O; \
     rm -rf /var/cache/xbps/*
 
+ENV LD_LIBRARY_PATH="/opt/glibc-compat/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 USER developer
 
 # ==============================================================================

@@ -46,7 +46,7 @@ IS_CLANG_CROSS_COMPILER		:= $(strip $(CLANG_CROSS_TARGET_KWARG))
 IS_CLANG_CORTEXM_COMPILER 	:= $(and $(filter clang,$(COMPILER)),$(filter cortexm,$(ARCH)))
 IS_ANY_CLANG_CROSS        	:= $(or $(IS_CLANG_CORTEXM_COMPILER),$(strip $(IS_CLANG_CROSS_COMPILER)))
 BAZEL_CLANG_CROSS_FLAGS    	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG)),--copt="$(flag)" --cxxopt="$(flag)")
-BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(RISCV64_CLANG_LDFLAGS)),--linkopt="$(flag)")
+BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(RISCV64_BOOTLIN_LDFLAGS)),--linkopt="$(flag)")
 
 # Clang++ wrapper for cross-compilation (cortexm, aarch64, armhf, riscv64) so Bazel's
 # unix_cc_toolchain discovers target sysroot headers as builtin include directories during probing.
@@ -61,7 +61,14 @@ endef
 
 IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
 IS_GCC_CORTEXM_COMPILER 	:= $(and $(filter gcc,$(COMPILER)),$(filter cortexm,$(ARCH)))
-BAZEL_GCC_CROSS_LINKOPTS 	:= $(if $(IS_GCC_CROSS_COMPILER),--linkopt="-fuse-ld=lld")
+RISCV64_SYSROOT   			:= /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot
+BAZEL_GCC_CROSS_OPTS 		:= $(if $(IS_GCC_CROSS_COMPILER),\
+								--copt="--sysroot=$(RISCV64_SYSROOT)" \
+								--cxxopt="--sysroot=$(RISCV64_SYSROOT)" \
+								--linkopt="--sysroot=$(RISCV64_SYSROOT)")
+BAZEL_SYSROOT_OPT 			:= $(if $(IS_GCC_CROSS_COMPILER),--sysroot=$(RISCV64_SYSROOT))
+BAZEL_CONLYOPTS_VAL 		:= $(strip $(STD_CC))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
+BAZEL_CXXOPTS_VAL   		:= $(strip $(STD_CXX))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
 ARM_NONE_EABI_BIN_DIR      	:= $(dir $(firstword $(wildcard /usr/arm-none-eabi/bin/ld /usr/local/arm-none-eabi/bin/ld)))
 BAZEL_GCC_CORTEXM_LINKOPTS	:= $(if $(IS_GCC_CORTEXM_COMPILER),--linkopt="-B$(ARM_NONE_EABI_BIN_DIR)")
 
@@ -80,8 +87,8 @@ BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
 			--repo_env=CC=$(EFFECTIVE_BAZEL_CC) \
 			--repo_env=CXX=$(EFFECTIVE_BAZEL_CXX) \
 			--repo_env=BAZEL_COMPILER=$(COMPILER) \
-			--repo_env=BAZEL_CONLYOPTS="$(STD_CC)" \
-			--repo_env=BAZEL_CXXOPTS="$(STD_CXX)" \
+            --repo_env=BAZEL_CONLYOPTS="$(BAZEL_CONLYOPTS_VAL)" \
+            --repo_env=BAZEL_CXXOPTS="$(BAZEL_CXXOPTS_VAL)" \
 			--conlyopt="$(STD_CC)" \
 			--cxxopt="$(STD_CXX)" \
 			--host_conlyopt="$(STD_CC)" \
@@ -93,7 +100,7 @@ BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
 			$(BAZEL_CLANG_FLAGS) \
 			$(BAZEL_CLANG_CROSS_FLAGS) \
 			$(BAZEL_CLANG_CROSS_LINKOPTS) \
-			$(BAZEL_GCC_CROSS_LINKOPTS) \
+			$(BAZEL_GCC_CROSS_OPTS) \
 			$(BAZEL_GCC_CORTEXM_LINKOPTS) \
 			$(BAZEL_SAN_LINKOPTS) \
 			$(BAZEL_CORTEXM_LINKOPTS) \

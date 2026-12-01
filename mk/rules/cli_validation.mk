@@ -78,13 +78,6 @@ ifneq ($(_GOAL_ARCH),)
     override ARCH := $(_GOAL_ARCH)
 endif
 
-ifeq ($(ARCH),riscv64)
-    ifeq ($(GUEST_OS)-$(OS_VER)-$(COMPILER),void-musl-gcc)
-        $(warning *** [CLI WARNING] Prebuilt riscv64-linux-musl-g++ in void:musl is glibc-hosted.)
-        $(error [CLI ERROR] Use COMPILER=clang for riscv64 on void:musl, or use GUEST_OS=void OS_VER=glibc / GUEST_OS=ubuntu for GCC.)
-    endif
-endif
-
 # Block user-space Linux cross-architectures on distros lacking target Linux sysroots (glibc or musl)
 ifneq ($(filter $(QEMU_CROSS_ARCHES),$(ARCH)),)
     ifneq ($(filter fedora arch alpine,$(GUEST_OS)),)
