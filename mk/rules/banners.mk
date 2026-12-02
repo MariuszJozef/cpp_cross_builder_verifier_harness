@@ -290,6 +290,22 @@ define banner-shell-prod
     @echo "$(COMPOSE_CMD) -f docker/docker-compose.yml run $(RUN_QUIET) --rm $(SERVICE_RUNTIME) bash"
 endef
 
+define banner-shell-exec
+    @echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+    @echo "Attaching shell to running container: $(RUNNING_HARNESS_CONTAINERS)"
+    @echo "PROJECT_NICK=$(PROJECT_NICK)"
+    @echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+    @echo "$(CONTAINER_ENGINE) exec -it $(RUNNING_HARNESS_CONTAINERS) env _SYNOPSIS_FIRED= bash"
+endef
+
+define banner-shell-exec-root
+    @echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+    @echo "Attaching shell to running container: $(RUNNING_HARNESS_CONTAINERS)"
+    @echo "PROJECT_NICK=$(PROJECT_NICK)"
+    @echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+    @echo "$(CONTAINER_ENGINE) exec -it --user root $(RUNNING_HARNESS_CONTAINERS) env _SYNOPSIS_FIRED= bash"
+endef
+
 define banner-shell-dev-build
     @echo "make -f Makefile.guest build$(if $(filter-out native,$(ARCH)),-$(ARCH)) \\" && \
     echo "        $(subst $(subst ,, ), \\$(newline)        ,$(strip $(filter-out _%,$(_PUBLIC_MAKE_ARGS_GUEST)) \

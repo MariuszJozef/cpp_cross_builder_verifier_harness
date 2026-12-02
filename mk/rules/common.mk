@@ -51,11 +51,14 @@ bootstrap:
 	@if [ -d ".git" ]; then \
 		.venv/bin/pre-commit install > /dev/null 2>&1; \
 	fi
-	@echo ">>> Virtual Python Environment setup complete."
-	@echo ">>> You may run 'source .venv/bin/activate' to use e.g. 'pytest tests/meta/test_orchestrator.py -s -v'"
-	@echo ">>> Alternatively just do e.g. '.venv/bin/pytest tests/meta/test_orchestrator.py -s -v'"
+	@echo "Virtual Python Environment setup complete. You may run: "
+	@echo "    source .venv/bin/activate"
+	@echo "to use e.g. "
+	@echo '    pytest tests/meta/test_orchestrator.py -xvs -k "test_partial_name"'
+	@echo "Alternatively (without sourcing the environment) just do e.g."
+	@echo "    .venv/bin/pytest tests/meta/test_orchestrator.py -xvs"
 	@echo ""
-	@echo ">>> To enable CLI hotkeys in your current shell, run:"
+	@echo "To enable CLI hotkeys in your current shell, run:"
 	@echo '    for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$$f" ] && bind -f "$$f"; done'
 	@echo '    for f in scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$$f" ] && bind -f "$$f"; done'
 	@echo '    for f in scripts/cli_hotkeys/guest_ephemeral/*.inputrc; do [ -f "$$f" ] && bind -f "$$f"; done'
@@ -64,9 +67,6 @@ bootstrap:
 	@#		   for f in scripts/cli_hotkeys/host/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
 	@#		   for f in scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
 	@#		   for f in scripts/cli_hotkeys/guest_ephemeral/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done
-
-# verify-meta: | bootstrap
-# 	@.venv/bin/pytest tests/meta/test_orchestrator.py -s -v
 
 .synopsis:
 ifeq ($(_SYNOPSIS_FIRED),)
@@ -180,13 +180,16 @@ define bazel-clean-routine
 		     { [ "$(2)" != "expunge" ] && \
 		       [ -n "$$(find "$$root_dir" -mindepth 3 -maxdepth 3 -path "*/execroot/*" 2>/dev/null)" ]; }; }; then \
 			ROOT_SUFFIX=$$(basename "$$root_dir" | sed 's/^root_//'); \
+			TARGET_OS_VER=$$(echo "$$ROOT_SUFFIX" | rev | cut -d'_' -f4- | rev); \
 			$(call banner-bazel-clean,$$ROOT_SUFFIX,$(2)) \
-			if [ -d "$(CPP_PROJECT_DIR)" ]; then \
+			if [ -d "$(CPP_PROJECT_DIR)" ] && [ "$$TARGET_OS_VER" = "$(CTX_PREFIX)" ]; then \
 				(cd "$(CPP_PROJECT_DIR)" && bazel $(call bazel-startup,$$ROOT_SUFFIX) clean $(BAZEL_CMD_OPTS) \
 					$(call get-expunge-flag,$(2))) 2>/dev/null || true; \
 			fi; \
 			if [ "$(2)" = "expunge" ]; then \
 				rm -rf "$$root_dir" 2>/dev/null || true; \
+			elif [ "$$TARGET_OS_VER" != "$(CTX_PREFIX)" ]; then \
+				rm -rf "$$root_dir"/*/execroot/* 2>/dev/null || true; \
 			fi; \
 		fi; \
 	done
@@ -217,13 +220,21 @@ define clean-host
 	$(if $(CPP_PROJECT_NAME),\
 		$(call clean-dir,$(ARTIFACT_CTX)) \
 		$(if $(WIPE_ALL_ARTIFACT_GUESTS_FROM_WITHIN_HOST),\
-			$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE))) \
+			$(CLEAN_GUESTS_OR_WARN_BUSY_CONTAINERS)) \
 		rmdir --ignore-fail-on-non-empty $(ARTIFACT_BASE) 2>/dev/null || true;) \
 	$(if $(filter delete_deps,$(1)),\
 		$(call clean-dir,\
 			external/* \
 			$(HOME)/.cache/bazel/$(PROJECT_NAME)/cache/*))
 endef
+
+WARN_BUSY_CONTAINER = \
+	echo "WARNING: Skipping 'guest-all' clean because harness container is active:"; \
+	echo "  $(RUNNING_HARNESS_CONTAINERS)";
+
+CLEAN_GUESTS_OR_WARN_BUSY_CONTAINERS = $(if $(RUNNING_HARNESS_CONTAINERS),\
+	$(WARN_BUSY_CONTAINER),\
+	$(call clean-dir,$(ARTIFACT_GUEST_DIRS_TO_PURGE)))
 
 # The Validation Guard: Only output or run commands if the argument list contains real files!
 # $(1): file path to remove

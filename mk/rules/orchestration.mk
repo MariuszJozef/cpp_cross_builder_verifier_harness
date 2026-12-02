@@ -203,10 +203,25 @@ reset-podman-compose-cmd:
 	$(MAKE) -f Makefile.host compose-purge
 	@echo ">>> System successfully synchronized! Workspace reset completed cleanly."
 
-.PHONY: shell-dev shell-prod guest-ccache-stats guest-ccache-clear
+# Use = instead of := to ensure docker/podman ps is evaluated at recipe execution time, not on every unrelated make invocation
+RUNNING_HARNESS_CONTAINERS = $(strip $(shell \
+    $(CONTAINER_ENGINE) ps --format "{{.Names}} {{.Image}}" 2>/dev/null \
+    | grep -E '$(PROJECT_NICK)_' \
+    | awk '{print $$1}' || true))
+
+define assert-no-running-containers
+    $(if $(RUNNING_HARNESS_CONTAINERS),\
+        $(warning *** [ORCHESTRATION ERROR] Another harness container is already running:) \
+        $(warning *** [ORCHESTRATION ERROR]     $(RUNNING_HARNESS_CONTAINERS)) \
+        $(warning *** [ORCHESTRATION ERROR] Exit or stop it before entering a new shell-dev or shell-prod session.) \
+        $(error [ORCHESTRATION ERROR] Could not enter interactive container - blocked by another instance))
+endef
+
+.PHONY: shell-dev shell-prod shell-exec shell-exec-root guest-ccache-stats guest-ccache-clear
 
 # Enter dev or prod container and compile/run program there
 shell-dev:
+	$(assert-no-running-containers)
 	$(warn-fallback-compose-provider)
 	@# To enable synopsis banners in interactive (shell-dev) container, must pass here _SYNOPSIS_FIRED= (empty or false)
 	@# which clears the host-leak value of `_SYNOPSIS_FIRED := true` exported in .synopsis,
@@ -214,9 +229,24 @@ shell-dev:
 	@$(COMPOSE_RUN) --rm $(SERVICE_BUILDER) env _SYNOPSIS_FIRED= bash || true
 
 shell-prod:
+	$(assert-no-running-containers)
 	$(warn-fallback-compose-provider)
 	$(banner-shell-prod)
 	@$(COMPOSE_RUN) --rm $(SERVICE_RUNTIME) bash || true
+
+# No need to pass GUEST_OS when running shell-exec from a second terminal because $(RUNNING_HARNESS_CONTAINERS)
+# already resolved the running container name which has the correct GUEST_OS baked in.
+shell-exec:
+	@# Can be used with (an already running) shell-dev or shell-prod container
+	$(assert-running-container)
+	$(banner-shell-exec)
+	@$(CONTAINER_ENGINE) exec -it $(RUNNING_HARNESS_CONTAINERS) env _SYNOPSIS_FIRED= bash || true
+
+shell-exec-root:
+	@# Can be used with (an already running) shell-dev or shell-prod container
+	$(assert-running-container)
+	$(banner-shell-exec-root)
+	@$(CONTAINER_ENGINE) exec -it --user root $(RUNNING_HARNESS_CONTAINERS) env _SYNOPSIS_FIRED= bash || true
 
 # Inspect compiler cache metrics inside the builder environment
 guest-ccache-stats:

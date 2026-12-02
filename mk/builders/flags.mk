@@ -52,10 +52,12 @@ else
         QEMU_RUNNER     := qemu-arm-static
     else ifeq ($(ARCH),riscv64)
         RISCV64_BOOTLIN_DIR     := $(wildcard /opt/riscv64-linux-musl-cross)
-        RISCV64_CLANG_EXTRA     := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
-                                    --sysroot=/usr/riscv64-linux-musl --gcc-toolchain=$(RISCV64_BOOTLIN_DIR)))
-        RISCV64_BOOTLIN_LDFLAGS := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
-                                        $(if $(IS_CLANG),-fuse-ld=lld) -static))
+        RISCV64_SYSROOT         := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                                    /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot,\
+                                    /usr/riscv64-linux-gnu))
+        RISCV64_GCC_TOOLCHAIN   := $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR),/usr)
+        RISCV64_CLANG_EXTRA     := $(strip --sysroot=$(RISCV64_SYSROOT) --gcc-toolchain=$(RISCV64_GCC_TOOLCHAIN))
+        RISCV64_LDFLAGS         := $(strip $(if $(IS_CLANG),-fuse-ld=lld) -static)
 
         TARGET_TRIPLET  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
                             riscv64-buildroot-linux-musl,\
@@ -180,7 +182,7 @@ SANITIZER_FLAGS = $(if $(filter asan,$(SANITIZER)),$(ACTIVE_ASAN_FLAGS),\
 # ==============================================================================
 CFLAGS      = $(WARN_COMMON) $(OPT_FLAGS) $(CORTEXM_CFLAGS)
 CXXFLAGS    = $(WARN_COMMON) $(WARN_CXX_ONLY) $(OPT_FLAGS) $(SANITIZER_FLAGS) $(CORTEXM_CFLAGS)
-LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_BOOTLIN_LDFLAGS)
+LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_LDFLAGS)
 
 # ==============================================================================
 # PATHS TO EXPORT
