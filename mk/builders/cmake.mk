@@ -14,11 +14,11 @@ RUNTIME_LOG_DIR	= $(OUT_DIR)/$(ARTIFACT_CTX)
 # User-facing alias to force an intentional re-configuration
 .cmake-config: $(OUT_DIR)/CMakeCache.txt
 
-CMAKE_CROSS_FLAGS := $(if $(filter-out native,$(ARCH)),\
+CMAKE_CROSS_FLAGS := $(strip $(if $(filter-out native,$(ARCH)),\
     -DCMAKE_SYSTEM_NAME=$(if $(filter cortexm,$(ARCH)),Generic,Linux) \
     -DCMAKE_SYSTEM_PROCESSOR=$(ARCH) \
     $(if $(filter cortexm,$(ARCH)),-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY) \
-    -DCMAKE_CROSSCOMPILING_EMULATOR="$(QEMU_RUNNER)")
+    -DCMAKE_CROSSCOMPILING_EMULATOR="$(QEMU_RUNNER)"))
 
 # Reconfigure automatically if the target project's CMakeLists.txt changes
 $(OUT_DIR)/CMakeCache.txt: $(wildcard $(CPP_PROJECT_DIR)/CMakeLists.txt $(CPP_PROJECT_DIR)/cmake/*.cmake)

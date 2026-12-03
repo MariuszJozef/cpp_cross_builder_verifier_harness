@@ -46,7 +46,7 @@ IS_CLANG_CROSS_COMPILER		:= $(strip $(CLANG_CROSS_TARGET_KWARG))
 IS_CLANG_CORTEXM_COMPILER 	:= $(and $(filter clang,$(COMPILER)),$(filter cortexm,$(ARCH)))
 IS_ANY_CLANG_CROSS        	:= $(or $(IS_CLANG_CORTEXM_COMPILER),$(strip $(IS_CLANG_CROSS_COMPILER)))
 BAZEL_CLANG_CROSS_FLAGS    	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG)),--copt="$(flag)" --cxxopt="$(flag)")
-BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(RISCV64_LDFLAGS)),--linkopt="$(flag)")
+BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(CROSS_LDFLAGS)),--linkopt="$(flag)")
 
 # Clang++ wrapper for cross-compilation (cortexm, aarch64, armhf, riscv64) so Bazel's
 # unix_cc_toolchain discovers target sysroot headers as builtin include directories during probing.
@@ -61,13 +61,12 @@ endef
 
 IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
 IS_GCC_CORTEXM_COMPILER 	:= $(and $(filter gcc,$(COMPILER)),$(filter cortexm,$(ARCH)))
-
-BAZEL_GCC_CROSS_OPTS 		:= $(if $(IS_GCC_CROSS_COMPILER),\
-								--copt="--sysroot=$(RISCV64_SYSROOT)" \
-								--cxxopt="--sysroot=$(RISCV64_SYSROOT)" \
-								--linkopt="--sysroot=$(RISCV64_SYSROOT)" \
-								$(foreach flag,$(strip $(RISCV64_LDFLAGS)),--linkopt="$(flag)"))
-BAZEL_SYSROOT_OPT 			:= $(if $(IS_GCC_CROSS_COMPILER),--sysroot=$(RISCV64_SYSROOT))
+BAZEL_GCC_CROSS_OPTS 		:= $(strip $(if $(and $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT)),\
+								--copt="--sysroot=$(CROSS_SYSROOT)" \
+								--cxxopt="--sysroot=$(CROSS_SYSROOT)" \
+								--linkopt="--sysroot=$(CROSS_SYSROOT)" \
+								$(foreach flag,$(strip $(CROSS_LDFLAGS)),--linkopt="$(flag)")))
+BAZEL_SYSROOT_OPT 			:= $(if $(and $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT)),--sysroot=$(CROSS_SYSROOT))
 BAZEL_CONLYOPTS_VAL 		:= $(strip $(STD_CC))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
 BAZEL_CXXOPTS_VAL   		:= $(strip $(STD_CXX))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
 ARM_NONE_EABI_BIN_DIR      	:= $(dir $(firstword $(wildcard /usr/arm-none-eabi/bin/ld /usr/local/arm-none-eabi/bin/ld)))

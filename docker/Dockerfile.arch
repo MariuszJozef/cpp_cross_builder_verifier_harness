@@ -68,7 +68,12 @@ RUN set -e; \
     && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
         >> /home/developer/.bashrc \
     && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
-        >> /home/developer/.bashrc
+        >> /home/developer/.bashrc \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /root/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-dev]\[\033[0m\] \[\033[1;31m\](\u) \[\033[1;34m\]\w\[\033[0m\] \\# "' \
+        >> /root/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /root/.bashrc
 
 WORKDIR /workspace/harness
 USER developer
@@ -130,7 +135,12 @@ RUN set -e; \
     groupadd -g ${GID} developer && useradd -m -u ${UID} -g ${GID} developer \
     && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /home/developer/.bashrc \
     && echo 'export PS1="\[\033[1;35m\][guest-prod]\[\033[0m\] \[\033[32m\](\u) \[\033[1;34m\]\w\[\033[0m\] \$ "' \
-        >> /home/developer/.bashrc
+        >> /home/developer/.bashrc \
+    && echo "if [ -f /etc/bash_completion ]; then . /etc/bash_completion; fi" >> /root/.bashrc \
+    && echo 'export PS1="\[\033[1;36m\][guest-prod]\[\033[0m\] \[\033[1;31m\](\u) \[\033[1;34m\]\w\[\033[0m\] \\# "' \
+        >> /root/.bashrc \
+    && echo 'for f in /workspace/harness/scripts/cli_hotkeys/guest_interactive/*.inputrc; do [ -f "$f" ] && bind -f "$f"; done' \
+        >> /root/.bashrc
 
 WORKDIR /app
 USER developer

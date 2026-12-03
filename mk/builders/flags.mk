@@ -52,13 +52,6 @@ else
         QEMU_RUNNER     := qemu-arm-static
     else ifeq ($(ARCH),riscv64)
         RISCV64_BOOTLIN_DIR     := $(wildcard /opt/riscv64-linux-musl-cross)
-        RISCV64_SYSROOT         := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
-                                    /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot,\
-                                    /usr/riscv64-linux-gnu))
-        RISCV64_GCC_TOOLCHAIN   := $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR),/usr)
-        RISCV64_CLANG_EXTRA     := $(strip --sysroot=$(RISCV64_SYSROOT) --gcc-toolchain=$(RISCV64_GCC_TOOLCHAIN))
-        RISCV64_LDFLAGS         := $(strip $(if $(IS_CLANG),-fuse-ld=lld) -static)
-
         TARGET_TRIPLET  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
                             riscv64-buildroot-linux-musl,\
                             $(if $(IS_MUSL_TARGET),\
@@ -67,12 +60,20 @@ else
         QEMU_RUNNER     := qemu-riscv64-static
     endif
 
+    # Unified cross sysroot, toolchain, and static linker flags for aarch64, armhf, and riscv64
+    CROSS_SYSROOT       := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                            /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot,\
+                            /usr/$(TARGET_TRIPLET)))
+    CROSS_GCC_TOOLCHAIN := $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR),/usr)
+    CROSS_CLANG_EXTRA   := $(strip --sysroot=$(CROSS_SYSROOT) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
+    CROSS_LDFLAGS       := $(strip $(if $(IS_CLANG),-fuse-ld=lld -Wno-unused-command-line-argument) -static)
+
     CXX = $(strip $(if $(filter gcc,$(COMPILER)),\
             $(TARGET_TRIPLET)-g++,\
-            clang++ --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA)))
+            clang++ --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
     CC  = $(strip $(if $(filter gcc,$(COMPILER)),\
             $(TARGET_TRIPLET)-gcc,\
-            clang --target=$(TARGET_TRIPLET) $(RISCV64_CLANG_EXTRA)))
+            clang --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
     AR  = $(strip $(if $(filter gcc,$(COMPILER)),\
             $(TARGET_TRIPLET)-ar,\
             llvm-ar))
@@ -182,7 +183,7 @@ SANITIZER_FLAGS = $(if $(filter asan,$(SANITIZER)),$(ACTIVE_ASAN_FLAGS),\
 # ==============================================================================
 CFLAGS      = $(WARN_COMMON) $(OPT_FLAGS) $(CORTEXM_CFLAGS)
 CXXFLAGS    = $(WARN_COMMON) $(WARN_CXX_ONLY) $(OPT_FLAGS) $(SANITIZER_FLAGS) $(CORTEXM_CFLAGS)
-LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(RISCV64_LDFLAGS)
+LDFLAGS     = $(SANITIZER_FLAGS) $(CORTEXM_LDFLAGS) $(CROSS_LDFLAGS)
 
 # ==============================================================================
 # PATHS TO EXPORT

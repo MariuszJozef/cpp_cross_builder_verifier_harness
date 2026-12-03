@@ -26,6 +26,10 @@
 #       ctrl+x, ecp3
 #       ctrl+x, ecp4
 #
+#    Enter Container Exec (or Exec as Root)
+#       ctrl+x, ece
+#       ctrl+x, ecer
+#
 #    Compose Down
 #       ctrl+x, cd
 #
@@ -94,6 +98,18 @@
 # Enter Container Prod Arch
 # ctrl+x, ecp4
 "\C-xecp4": "make -f Makefile.host shell-prod GUEST_OS=arch OS_VER=latest"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Exec (attach to an already running container)
+# ctrl+x, ece
+"\C-xece": "make -f Makefile.host shell-exec"
+
+# ------------------------------------------------------------------------------
+
+# Enter Container Exec as Root (attach to an already running container)
+# ctrl+x, ecer
+"\C-xecer": "make -f Makefile.host shell-exec-root"
 
 # ------------------------------------------------------------------------------
 
