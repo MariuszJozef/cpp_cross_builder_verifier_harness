@@ -65,7 +65,10 @@ else
                             /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot,\
                             /usr/$(TARGET_TRIPLET)))
     CROSS_GCC_TOOLCHAIN := $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR),/usr)
-    CROSS_CLANG_EXTRA   := $(strip --sysroot=$(CROSS_SYSROOT) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
+#     CROSS_CLANG_EXTRA   := $(strip --sysroot=$(CROSS_SYSROOT) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
+#     CROSS_LDFLAGS       := $(strip $(if $(IS_CLANG),-fuse-ld=$(if $(IS_MUSL_TARGET),lld,bfd) -Wno-unused-command-line-argument) -static)
+    CROSS_SYSROOT_FLAG  := $(if $(RISCV64_BOOTLIN_DIR),--sysroot=$(CROSS_SYSROOT))
+    CROSS_CLANG_EXTRA   := $(strip $(CROSS_SYSROOT_FLAG) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
     CROSS_LDFLAGS       := $(strip $(if $(IS_CLANG),-fuse-ld=lld -Wno-unused-command-line-argument) -static)
 
     CXX = $(strip $(if $(filter gcc,$(COMPILER)),\

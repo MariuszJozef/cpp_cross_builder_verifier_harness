@@ -48,37 +48,56 @@ IS_ANY_CLANG_CROSS        	:= $(or $(IS_CLANG_CORTEXM_COMPILER),$(strip $(IS_CLA
 BAZEL_CLANG_CROSS_FLAGS    	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG)),--copt="$(flag)" --cxxopt="$(flag)")
 BAZEL_CLANG_CROSS_LINKOPTS 	:= $(foreach flag,$(strip $(CLANG_CROSS_TARGET_KWARG) $(CROSS_LDFLAGS)),--linkopt="$(flag)")
 
-# Clang++ wrapper for cross-compilation (cortexm, aarch64, armhf, riscv64) so Bazel's
-# unix_cc_toolchain discovers target sysroot headers as builtin include directories during probing.
+IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
+IS_GCC_CORTEXM_COMPILER 	:= $(and $(filter gcc,$(COMPILER)),$(filter cortexm,$(ARCH)))
+BAZEL_GCC_CROSS_OPTS 		:= $(strip $(if $(IS_GCC_CROSS_COMPILER),\
+								$(if $(CROSS_SYSROOT_FLAG),\
+									--copt="$(CROSS_SYSROOT_FLAG)" \
+									--cxxopt="$(CROSS_SYSROOT_FLAG)" \
+									--linkopt="$(CROSS_SYSROOT_FLAG)") \
+								$(if $(filter-out cortexm,$(ARCH)),--linkopt="-fuse-ld=bfd") \
+								$(foreach flag,$(strip $(CROSS_LDFLAGS)),--linkopt="$(flag)")))
+BAZEL_SYSROOT_OPT 			:= $(if $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT_FLAG))
+
+GCC_CROSS_PREFIX := $(if $(IS_GCC_CORTEXM_COMPILER),arm-none-eabi,$(TARGET_TRIPLET))
+GCC_CROSS_LD     := $(firstword $(wildcard \
+                      /usr/$(GCC_CROSS_PREFIX)/bin/ld \
+                      /usr/local/$(GCC_CROSS_PREFIX)/bin/ld \
+                      $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR)/bin/$(GCC_CROSS_PREFIX)-ld) \
+                      $(shell PATH="$(CLEAN_PATH)" command -v $(GCC_CROSS_PREFIX)-ld 2>/dev/null)))
+
+ARM_NONE_EABI_LD := $(firstword $(wildcard /usr/arm-none-eabi/bin/ld /usr/local/arm-none-eabi/bin/ld $(shell PATH="$(CLEAN_PATH)" command -v arm-none-eabi-ld 2>/dev/null)))
+# Compiler wrapper/symlink setup for cross-compilation (cortexm, aarch64, armhf, riscv64) so Bazel's
+# unix_cc_toolchain discovers target sysroot headers/linkers cleanly without falling back to host /usr/sbin/ld.
 define ensure-clang-cross-wrapper
 	$(if $(IS_CLANG_CORTEXM_COMPILER),\
 		printf '#!/bin/sh\nexec $(ABS_CXX) -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE) "$$@"\n' > /tmp/clang-cross && \
 		chmod +x /tmp/clang-cross && ,\
 	$(if $(strip $(IS_CLANG_CROSS_COMPILER)),\
 		printf '#!/bin/sh\nexec $(ABS_CXX) $(CLANG_CROSS_TARGET_KWARG) "$$@"\n' > /tmp/clang-cross && \
-		chmod +x /tmp/clang-cross && ))
+		chmod +x /tmp/clang-cross && ,\
+	$(if $(IS_GCC_CROSS_COMPILER),\
+		mkdir -p /tmp/bazel-gcc-cross-bin && \
+		ln -sf $(ABS_CC) /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)) && \
+		ln -sf $(ABS_CXX) /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)) && \
+		ln -sf $(GCC_CROSS_LD) /tmp/bazel-gcc-cross-bin/ld && \
+		ln -sf $(GCC_CROSS_LD) /tmp/bazel-gcc-cross-bin/ld.bfd && )))
 endef
 
-IS_GCC_CROSS_COMPILER    	:= $(and $(filter gcc,$(COMPILER)),$(filter-out native,$(ARCH)))
-IS_GCC_CORTEXM_COMPILER 	:= $(and $(filter gcc,$(COMPILER)),$(filter cortexm,$(ARCH)))
-BAZEL_GCC_CROSS_OPTS 		:= $(strip $(if $(and $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT)),\
-								--copt="--sysroot=$(CROSS_SYSROOT)" \
-								--cxxopt="--sysroot=$(CROSS_SYSROOT)" \
-								--linkopt="--sysroot=$(CROSS_SYSROOT)" \
-								$(foreach flag,$(strip $(CROSS_LDFLAGS)),--linkopt="$(flag)")))
-BAZEL_SYSROOT_OPT 			:= $(if $(and $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT)),--sysroot=$(CROSS_SYSROOT))
+# BAZEL_SYSROOT_OPT 			:= $(if $(and $(IS_GCC_CROSS_COMPILER),$(CROSS_SYSROOT)),--sysroot=$(CROSS_SYSROOT))
 BAZEL_CONLYOPTS_VAL 		:= $(strip $(STD_CC))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
 BAZEL_CXXOPTS_VAL   		:= $(strip $(STD_CXX))$(if $(BAZEL_SYSROOT_OPT),:$(BAZEL_SYSROOT_OPT))
-ARM_NONE_EABI_BIN_DIR      	:= $(dir $(firstword $(wildcard /usr/arm-none-eabi/bin/ld /usr/local/arm-none-eabi/bin/ld)))
-BAZEL_GCC_CORTEXM_LINKOPTS	:= $(if $(IS_GCC_CORTEXM_COMPILER),--linkopt="-B$(ARM_NONE_EABI_BIN_DIR)")
 
 # Dynamically map each space-separated element inside SANITIZER_FLAGS directly to its own --linkopt flag token!
 # This handles both GCC and Clang layouts safely without any comma tokenization quirks.
 BAZEL_SAN_LINKOPTS    	:= $(foreach flag,$(strip $(SANITIZER_FLAGS)),--linkopt="$(flag)")
 BAZEL_CORTEXM_LINKOPTS 	:= $(foreach flag,$(strip $(CORTEXM_LDFLAGS)),--linkopt="$(flag)")
 
-EFFECTIVE_BAZEL_CC  	:= $(if $(IS_GCC_CORTEXM_COMPILER),$(ABS_CXX),$(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CC)))
-EFFECTIVE_BAZEL_CXX 	:= $(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CXX))
+EFFECTIVE_BAZEL_CC  := $(strip $(if $(IS_GCC_CORTEXM_COMPILER),/tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)),\
+							$(if $(IS_GCC_CROSS_COMPILER),/tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)),\
+								$(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CC)))))
+EFFECTIVE_BAZEL_CXX := $(strip $(if $(IS_GCC_CROSS_COMPILER),/tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)),\
+							$(if $(IS_ANY_CLANG_CROSS),/tmp/clang-cross,$(ABS_CXX))))
 
 BAZEL_CXXFLAGS := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CXXFLAGS)),$(CXXFLAGS))
 BAZEL_CFLAGS   := $(if $(IS_CLANG_CORTEXM_COMPILER),$(filter-out -nostdinc -nostdinc++ -isystem%,$(CFLAGS)),$(CFLAGS))
@@ -101,7 +120,6 @@ BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
 			$(BAZEL_CLANG_CROSS_FLAGS) \
 			$(BAZEL_CLANG_CROSS_LINKOPTS) \
 			$(BAZEL_GCC_CROSS_OPTS) \
-			$(BAZEL_GCC_CORTEXM_LINKOPTS) \
 			$(BAZEL_SAN_LINKOPTS) \
 			$(BAZEL_CORTEXM_LINKOPTS) \
 			$(foreach flag,$(strip $(BAZEL_CXXFLAGS)),--cxxopt="$(flag)") \

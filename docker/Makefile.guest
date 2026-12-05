@@ -58,6 +58,8 @@ $(STAMP_FILE_GUEST_DEV): $(shell find $(SRC_DIRS) -type f 2>/dev/null) | .synops
 	$(banner-bazel-symlinks-info-build)
 
 build: $(STAMP_FILE_GUEST_DEV)
+	@# suppress "make: Nothing to be done for 'build'." message on hot pass for cross-compiler builds
+	@:
 
 run: build .guest-run-dispatch
 	@$(MAKE) -f Makefile.guest .copy-runtime-artifacts
@@ -159,7 +161,7 @@ ARCH_TEST_TARGETS        := $(addprefix test-,$(QEMU_CROSS_ARCHES))
 		$(ARCH_TEST_TARGETS)
 
 $(ARCH_BUILD_TARGETS): build-%: | .synopsis
-	@$(MAKE) -f Makefile.guest build $(MAKE_ARGS_GUEST) ARCH=$*
+	@$(MAKE) --no-print-directory -f Makefile.guest build $(MAKE_ARGS_GUEST) ARCH=$*
 
 $(ARCH_RUN_TARGETS): run-%: | .synopsis
 	@$(MAKE) -f Makefile.guest run $(MAKE_ARGS_GUEST) ARCH=$*
