@@ -63,16 +63,18 @@
   * Resolves `ARCH` directly from `_GOAL_ARCH` (`%-<arch>`) so `.synopsis` and `flags.mk` see the target architecture on the very first invocation.
   * Blocks `QEMU_CROSS_ARCHES` (`aarch64`, `armhf`, `riscv64`) on `fedora`, `arch`, and `alpine` (which only support `native` and `cortexm`).
   * Validates `CPP_PROJECT_DIR` existence and presence of `CMakeLists.txt` (for `cmake`) or both `MODULE.bazel` and `BUILD.bazel` (for `bazel`).
-* **Bare-Metal `cortexm` + Bazel + Clang (`mk/builders/bazel.mk` & `flags.mk`):**
-  * `IS_GCC_CORTEXM_COMPILER` routes `BAZEL_CC` to `arm-none-eabi-g++` with `--linkopt="-fuse-ld=lld"` (`lld` installed in Stage 2 of all Dockerfiles).
-  * `IS_CLANG_CORTEXM_COMPILER` generates `/tmp/clang-cortexm` wrapping `clang++ -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE)` so Bazel's `unix_cc_toolchain` registers `/usr/arm-none-eabi/...` as builtin include paths, and links with `-Wl,-z,norelro`.
-* **Void `musl` `riscv64` Toolchain (`docker/Dockerfile.void`):**
-  * Void `xbps` provides `cross-aarch64-linux-musl` and `cross-armv7l-linux-musleabihf`, while `riscv64-linux-musl-cross.tgz` from `musl.cc` is unpacked into `/opt/riscv64-linux-musl-cross` (note: `musl.cc` tarballs are `i686`-hosted 32-bit static binaries—verify execution or check host 32-bit emulation if `/opt` extraction is inspected; `QEMU_LD_PREFIX` in `flags.mk` falls back to `/opt/$(TARGET_TRIPLET)-cross/$(TARGET_TRIPLET)`).
-
----
+* **Unified Cross-Compilation (`mk/builders/flags.mk` & `mk/builders/bazel.mk`):**
+  * **Sysroot Policy (`flags.mk`):** Only Void's Bootlin `riscv64` tarball under `/opt/riscv64-linux-musl-cross` passes `--sysroot=...` (`CROSS_SYSROOT_FLAG`). Standard `/usr/$(TARGET_TRIPLET)` toolchains on Ubuntu, Void, Fedora, Arch, and Alpine use their built-in sysroot paths (avoiding Ubuntu's double-prefixed `/usr/<triplet>/lib/libm.a` linker-script error).
+  * **Bazel Cross-Toolchain Isolation (`ensure-cross-toolchain` in `bazel.mk`):**
+    * **GCC Cross (`IS_GCC_CROSS` — `cortexm` and `QEMU_CROSS_ARCHES`):** Symlinks target `CC`, `CXX`, `ld`, and `ld.bfd` into `/tmp/bazel-gcc-cross-bin` (with `--linkopt="-fuse-ld=bfd"` on Linux user-space targets) so Bazel's auto-injected `-B/tmp/bazel-gcc-cross-bin` always finds the target linker instead of host `/usr/bin/ld` or `/usr/sbin/ld` (and never switches to `ld.gold`).
+    * **Clang Cross (`IS_CLANG_CROSS` — `cortexm` and `QEMU_CROSS_ARCHES`):** Generates `/tmp/clang-cross` wrapping `$(ABS_CXX)` with `--target=...` (plus `-nostdinc -nostdinc++ $(ARM_CXX_INCLUDE)` for `cortexm`) so Bazel's `unix_cc_toolchain` discovers target builtin headers during probing.
+  * **Void `musl` `riscv64` Toolchain (`docker/Dockerfile.void`):**
+    * Void `xbps` provides `cross-aarch64-linux-musl` and `cross-armv7l-linux-musleabihf`, while `riscv64-linux-musl-cross.tgz` from `musl.cc` is unpacked into `/opt/riscv64-linux-musl-cross` (`QEMU_LD_PREFIX` resolves to `/usr/riscv64-linux-musl` or `/usr/$(TARGET_TRIPLET)`).
+  * **Hot-Build Output Consistency (`Makefile.guest` & `Makefile.host`):**
+    * `build` and `host-build` include a silent `@:` no-op recipe so GNU Make never prints `Nothing to be done for 'build'` on sub-make cross targets (`build-cortexm`, `build-riscv64`, etc.).
 
 ## Next Pending Milestones
-1. **Verify `void:musl` `riscv64` toolchain** in `Dockerfile.void` (`ls -la /opt` inside `void:musl` container) and test **QEMU user-mode execution** (`run-aarch64`, `run-armhf`, `run-riscv64` with CMake & Bazel) on `linux_musl_vs_glibc` (`void:musl`, `void:glibc`, `ubuntu:24.04`) and `linux_aarch64_armhf_riscv64` (`ubuntu:24.04`, `void:glibc`).
+1. **Verify `linux_aarch64_armhf_riscv64` and `void:glibc` / `void:musl` QEMU sweeps** across `aarch64`, `armhf`, and `riscv64` (CMake & Bazel, GCC & Clang, Debug & Release).
 2. **Test Ephemeral Container Targets (`guest-build*`, `guest-run-dev*`, `guest-run-prod`, `guest-run-memcheck`, `guest-run-asan`, `guest-run-tsan`)** from `Makefile.host` and polish any remaining guest banner spacing in `mk/rules/banners.mk`.
 3. **Audit `mk/verification/verify*.mk`** (ensuring `_SYNOPSIS_FIRED` / `CPP_PROJECT_DIR` / `logs/` work cleanly) and run full verification sweeps.
 4. **Port `linux_x86_64_bazel_compliant` and `linux_x86_64_bazel_non_compliant`** from `cpp_cross_builder_verifier_template` (including GTest unit/integration targets and runtime `.txt`/`.json` log extraction), and verify **Git Submodule mode** and **CLI wrapper script mode**.

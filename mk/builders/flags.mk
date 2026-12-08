@@ -1,32 +1,51 @@
 # ==============================================================================
-# Local and Cross-Compiler Resolution
+# TARGET & COMPILER PREDICATES
 # ==============================================================================
-IS_VOID_MUSL    := $(and $(filter void,$(GUEST_OS)),$(filter musl,$(OS_VER)))
-IS_MUSL_TARGET  := $(if $(or $(filter alpine,$(GUEST_OS)),$(IS_VOID_MUSL)),true)
 IS_GCC          := $(filter gcc,$(COMPILER))
 IS_CLANG        := $(filter clang,$(COMPILER))
 
-ifeq ($(ARCH),native)
-    CXX             = $(if $(filter gcc,$(COMPILER)),g++,clang++)
-    CC              = $(if $(filter gcc,$(COMPILER)),gcc,clang)
-    AR              = $(if $(filter gcc,$(COMPILER)),ar,llvm-ar)
-    QEMU_RUNNER     :=
-    QEMU_LD_PREFIX  :=
-    CORTEXM_FLAGS   :=
+IS_NATIVE       := $(filter native,$(ARCH))
+IS_CORTEXM      := $(filter cortexm,$(ARCH))
+IS_LINUX_CROSS  := $(filter $(QEMU_CROSS_ARCHES),$(ARCH))
 
-else ifeq ($(ARCH),cortexm)
-    CXX             = $(if $(filter gcc,$(COMPILER)),arm-none-eabi-g++,clang++ --target=arm-none-eabi)
-    CC              = $(if $(filter gcc,$(COMPILER)),arm-none-eabi-gcc,clang --target=arm-none-eabi)
-    AR              = $(if $(filter gcc,$(COMPILER)),arm-none-eabi-ar,llvm-ar)
-    QEMU_RUNNER     :=
-    QEMU_LD_PREFIX  :=
+IS_VOID_MUSL    := $(and $(filter void,$(GUEST_OS)),$(filter musl,$(OS_VER)))
+IS_MUSL_TARGET  := $(if $(or $(filter alpine,$(GUEST_OS)),$(IS_VOID_MUSL)),true)
 
-    ifeq ($(COMPILER),gcc)
+IS_ALPINE_RISCV64_GCC := $(and $(filter alpine,$(GUEST_OS)),$(filter riscv64,$(ARCH)),$(filter gcc,$(COMPILER)))
+
+ifneq ($(IS_ALPINE_RISCV64_GCC),)
+    # musl.cc's 2021 riscv64 toolchain defaults to PIE, producing broken static-pie (rcrt1.o) binaries under QEMU
+    EXTRA_CXXFLAGS += -fno-pie
+    EXTRA_CFLAGS   += -fno-pie
+    EXTRA_LDFLAGS  += -no-pie
+endif
+
+# ==============================================================================
+# ARCHITECTURE & CROSS-TOOLCHAIN SELECTION
+# ==============================================================================
+QEMU_RUNNER         :=
+QEMU_LD_PREFIX      :=
+CORTEXM_CFLAGS      :=
+CORTEXM_LDFLAGS     :=
+CROSS_SYSROOT_FLAG  :=
+CROSS_LDFLAGS       :=
+
+ifeq ($(IS_NATIVE),native)
+    CC  := $(if $(IS_GCC),gcc,clang)
+    CXX := $(if $(IS_GCC),g++,clang++)
+    AR  := $(if $(IS_GCC),ar,llvm-ar)
+
+else ifeq ($(IS_CORTEXM),cortexm)
+    CC  := $(if $(IS_GCC),arm-none-eabi-gcc,clang --target=arm-none-eabi)
+    CXX := $(if $(IS_GCC),arm-none-eabi-g++,clang++ --target=arm-none-eabi)
+    AR  := $(if $(IS_GCC),arm-none-eabi-ar,llvm-ar)
+
+    ifeq ($(IS_GCC),gcc)
         CORTEXM_CFLAGS  := -mcpu=cortex-m4 -mthumb
         CORTEXM_LDFLAGS := -mcpu=cortex-m4 -mthumb --specs=nosys.specs
     else
-        # Ask arm-none-eabi-g++ itself to print its exact C++ include search paths which works identically across GUEST_OS regardless of GCC version or distro folder layout:
-        # Do NOT add a space after -isystem; Bazel's foreach splits flags on spaces
+        # Query arm-none-eabi-g++ for its exact builtin C++ include paths across any distro layout.
+        # Keep -isystem<path> glued without a space so Bazel's foreach does not split tokens.
         ARM_CXX_INCLUDE := $(shell arm-none-eabi-g++ -mcpu=cortex-m4 -mthumb -E -x c++ - -v < /dev/null 2>&1 | \
                              awk '/#include <...> search starts here:/{flag=1;next}/End of search list./{flag=0}flag' | \
                              xargs -r -n 1 readlink -f 2>/dev/null | sed 's/^/-isystem/' | tr '\n' ' ')
@@ -34,57 +53,54 @@ else ifeq ($(ARCH),cortexm)
         ARM_CRT0_OBJ    := $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-file-name=crt0.o 2>/dev/null)
         ARM_MULTILIB    := $(dir $(shell arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -print-libgcc-file-name 2>/dev/null))
         ARM_LD_SCRIPT   := $(firstword $(wildcard $(ARM_LIBC_DIR)*.ld $(ARM_LIBC_DIR)../*.ld))
+
         CORTEXM_CFLAGS  := -mcpu=cortex-m4 -mthumb -fshort-enums -Wno-unused-command-line-argument \
-                            -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE)
+                           -nostdinc -nostdinc++ $(ARM_CXX_INCLUDE)
         CORTEXM_LDFLAGS := -mcpu=cortex-m4 -mthumb -nostdlib --rtlib=libgcc \
-                            $(if $(ARM_LD_SCRIPT),-T $(ARM_LD_SCRIPT)) \
-                            -L$(ARM_LIBC_DIR) -L$(ARM_MULTILIB) \
-                            $(ARM_MULTILIB)crti.o $(ARM_CRT0_OBJ) \
-                            -lstdc++ -lm -lc -lnosys -lgcc $(ARM_MULTILIB)crtn.o
+                           $(if $(ARM_LD_SCRIPT),-T $(ARM_LD_SCRIPT)) \
+                           -L$(ARM_LIBC_DIR) -L$(ARM_MULTILIB) \
+                           $(ARM_MULTILIB)crti.o $(ARM_CRT0_OBJ) \
+                           -lstdc++ -lm -lc -lnosys -lgcc $(ARM_MULTILIB)crtn.o
     endif
-else
+
+else ifneq ($(IS_LINUX_CROSS),)
     # Linux user-space cross targets: aarch64, armhf, riscv64
     ifeq ($(ARCH),aarch64)
-        TARGET_TRIPLET  := $(if $(IS_MUSL_TARGET),aarch64-linux-musl,aarch64-linux-gnu)
-        QEMU_RUNNER     := qemu-aarch64-static
+        TARGET_TRIPLET := $(if $(IS_MUSL_TARGET),aarch64-linux-musl,aarch64-linux-gnu)
+        QEMU_RUNNER    := qemu-aarch64-static
     else ifeq ($(ARCH),armhf)
-        TARGET_TRIPLET  := $(if $(IS_MUSL_TARGET),armv7l-linux-musleabihf,arm-linux-gnueabihf)
-        QEMU_RUNNER     := qemu-arm-static
+        TARGET_TRIPLET := $(if $(IS_MUSL_TARGET),armv7l-linux-musleabihf,arm-linux-gnueabihf)
+        QEMU_RUNNER    := qemu-arm-static
     else ifeq ($(ARCH),riscv64)
-        RISCV64_BOOTLIN_DIR     := $(wildcard /opt/riscv64-linux-musl-cross)
-        TARGET_TRIPLET  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
-                            riscv64-buildroot-linux-musl,\
-                            $(if $(IS_MUSL_TARGET),\
-                                riscv64-linux-musl,\
-                                riscv64-linux-gnu)))
-        QEMU_RUNNER     := qemu-riscv64-static
+        # Only match Void's Bootlin sysroot layout; musl.cc on Alpine uses /usr/riscv64-linux-musl
+        RISCV64_BOOTLIN_DIR := $(if $(wildcard /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot),/opt/riscv64-linux-musl-cross)
+        TARGET_TRIPLET      := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                                 riscv64-buildroot-linux-musl,\
+                                 $(if $(IS_MUSL_TARGET),riscv64-linux-musl,riscv64-linux-gnu)))
+        QEMU_RUNNER         := qemu-riscv64-static
     endif
 
-    # Unified cross sysroot, toolchain, and static linker flags for aarch64, armhf, and riscv64
-    CROSS_SYSROOT       := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
-                            /opt/riscv64-linux-musl-cross/riscv64-buildroot-linux-musl/sysroot,\
-                            /usr/$(TARGET_TRIPLET)))
-    CROSS_GCC_TOOLCHAIN := $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR),/usr)
-#     CROSS_CLANG_EXTRA   := $(strip --sysroot=$(CROSS_SYSROOT) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
-#     CROSS_LDFLAGS       := $(strip $(if $(IS_CLANG),-fuse-ld=$(if $(IS_MUSL_TARGET),lld,bfd) -Wno-unused-command-line-argument) -static)
-    CROSS_SYSROOT_FLAG  := $(if $(RISCV64_BOOTLIN_DIR),--sysroot=$(CROSS_SYSROOT))
+    # Only Void's Bootlin tarball under /opt needs --sysroot; /usr/$(TARGET_TRIPLET) is built into GCC/Clang
+    # (and passing --sysroot=/usr/<triplet> on Ubuntu breaks its host-prefixed libm.a linker scripts).
+    # Only Void's Bootlin tarball under /opt needs --sysroot; /usr/$(TARGET_TRIPLET) is built into GCC/Clang
+    # (and passing --sysroot=/usr/<triplet> on Ubuntu breaks its host-prefixed libm.a linker scripts).
+    # Detect /opt/<triplet>-cross (used on Alpine via musl.cc, or Void's Bootlin tarball)
+    OPT_CROSS_DIR       := $(wildcard /opt/$(TARGET_TRIPLET)-cross)
+    CROSS_SYSROOT_FLAG  := $(strip $(if $(RISCV64_BOOTLIN_DIR),\
+                             --sysroot=$(RISCV64_BOOTLIN_DIR)/riscv64-buildroot-linux-musl/sysroot,\
+                             $(if $(OPT_CROSS_DIR),--sysroot=$(OPT_CROSS_DIR)/$(TARGET_TRIPLET))))
+    CROSS_GCC_TOOLCHAIN := $(or $(RISCV64_BOOTLIN_DIR),$(OPT_CROSS_DIR),/usr)
     CROSS_CLANG_EXTRA   := $(strip $(CROSS_SYSROOT_FLAG) --gcc-toolchain=$(CROSS_GCC_TOOLCHAIN))
-    CROSS_LDFLAGS       := $(strip $(if $(IS_CLANG),-fuse-ld=lld -Wno-unused-command-line-argument) -static)
+    CROSS_LDFLAGS       := $(strip \
+                            $(if $(IS_CLANG),-fuse-ld=lld -Wno-unused-command-line-argument) \
+                            -static \
+                            $(if $(and $(filter alpine,$(GUEST_OS)),$(filter riscv64,$(ARCH)),$(IS_GCC)),-no-pie))
 
-    CXX = $(strip $(if $(filter gcc,$(COMPILER)),\
-            $(TARGET_TRIPLET)-g++,\
-            clang++ --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
-    CC  = $(strip $(if $(filter gcc,$(COMPILER)),\
-            $(TARGET_TRIPLET)-gcc,\
-            clang --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
-    AR  = $(strip $(if $(filter gcc,$(COMPILER)),\
-            $(TARGET_TRIPLET)-ar,\
-            llvm-ar))
+    CC  := $(strip $(if $(IS_GCC),$(TARGET_TRIPLET)-gcc,clang --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
+    CXX := $(strip $(if $(IS_GCC),$(TARGET_TRIPLET)-g++,clang++ --target=$(TARGET_TRIPLET) $(CROSS_CLANG_EXTRA)))
+    AR  := $(strip $(if $(IS_GCC),$(TARGET_TRIPLET)-ar,llvm-ar))
 
-    # Void's musl.cc tarball extracts into /opt/riscv64-linux-musl-cross/riscv64-linux-musl, not /usr/**
-    # check whether /usr/$(TARGET_TRIPLET) exists on disk
-    QEMU_LD_PREFIX  := /usr/$(if $(RISCV64_BOOTLIN_DIR),riscv64-linux-musl,$(TARGET_TRIPLET))
-    CORTEXM_FLAGS   :=
+    QEMU_LD_PREFIX := /usr/$(if $(RISCV64_BOOTLIN_DIR),riscv64-linux-musl,$(TARGET_TRIPLET))
 endif
 # Export the execution runner token globally so child sub-makes can read it transitively
 export QEMU_RUNNER QEMU_LD_PREFIX

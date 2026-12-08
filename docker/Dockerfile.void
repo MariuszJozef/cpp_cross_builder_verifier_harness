@@ -84,8 +84,8 @@ USER developer
 # ==============================================================================
 # STAGE 2: CROSS-COMPILATION EXTENSION (Heavy Layer)
 # ==============================================================================
-ARG BASE_IMAGE=voidlinux/voidlinux:latest
 FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
+ARG BASE_IMAGE=voidlinux/voidlinux:latest
 USER root
 # Install cross-toolchains in two halves so xbps-remove -O clears the .xbps cache halfway through to prevent running out of space
 # Part 1: aarch64 + armhf

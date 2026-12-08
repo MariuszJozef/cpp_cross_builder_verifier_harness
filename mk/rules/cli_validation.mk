@@ -80,7 +80,7 @@ endif
 
 # Block user-space Linux cross-architectures on distros lacking target Linux sysroots (glibc or musl)
 ifneq ($(filter $(QEMU_CROSS_ARCHES),$(ARCH)),)
-    ifneq ($(filter fedora arch alpine,$(GUEST_OS)),)
+    ifneq ($(filter fedora arch,$(GUEST_OS)),)
         $(warning *** [CLI WARNING] Architecture '$(ARCH)' requires a user-space Linux glibc/libstdc++/musl cross-sysroot.)
         $(warning *** [CLI WARNING] Available GUEST_OS that build '$(ARCH)' are: Ubuntu, Void (OS_VER=musl|glibc))
         $(warning *** [CLI WARNING] GUEST_OS='$(GUEST_OS)' only supports native x86_64 and bare-metal 'cortexm' (arm-none-eabi).)
