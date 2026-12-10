@@ -95,32 +95,28 @@ USER developer
 # ==============================================================================
 FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
 USER root
-RUN apt-get update && \
+RUN set -e; \
+    apt-get update; \
     apt-get install -y --no-install-recommends \
-    gcc-aarch64-linux-gnu \
-    g++-aarch64-linux-gnu \
-    gcc-arm-linux-gnueabihf \
-    g++-arm-linux-gnueabihf \
-    gcc-arm-none-eabi \
-    gcc-riscv64-linux-gnu \
-    g++-riscv64-linux-gnu \
-    libasan8-arm64-cross \
-    libubsan1-arm64-cross \
-    libasan8-armhf-cross \
-    libubsan1-armhf-cross \
-    lld \
-    qemu-user-static \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    libnewlib-arm-none-eabi \
-    libstdc++-arm-none-eabi-newlib \
-    && find /usr/lib/arm-none-eabi/newlib -mindepth 2 -maxdepth 3 -type d \
-        ! -path "*/v7e-m*" ! -path "*/include*" -exec rm -rf {} + 2>/dev/null || true \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+        gcc-aarch64-linux-gnu \
+        g++-aarch64-linux-gnu \
+        gcc-arm-linux-gnueabihf \
+        g++-arm-linux-gnueabihf \
+        gcc-arm-none-eabi \
+        gcc-riscv64-linux-gnu \
+        g++-riscv64-linux-gnu \
+        libasan8-arm64-cross \
+        libubsan1-arm64-cross \
+        libasan8-armhf-cross \
+        libubsan1-armhf-cross \
+        libnewlib-arm-none-eabi \
+        libstdc++-arm-none-eabi-newlib \
+        lld \
+        qemu-user-static; \
+    find /usr/lib/arm-none-eabi/newlib -mindepth 2 -maxdepth 3 -type d \
+        ! -path "*/v7e-m*" ! -path "*/include*" -exec rm -rf {} + 2>/dev/null || true; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
 
 USER developer
 

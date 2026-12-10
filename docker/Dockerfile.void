@@ -115,7 +115,8 @@ RUN set -e; \
             xz \
             zstd; \
         mkdir -p  /opt/glibc-compat /opt/riscv64-linux-musl-cross; \
-        GLIBC_PKG=$(curl -sSL "https://repo-default.voidlinux.org/current/" | grep -oE 'glibc-[0-9._]+\.x86_64\.xbps"' | tr -d '"' | head -n 1); \
+        GLIBC_PKG=$(curl -sSL "https://repo-default.voidlinux.org/current/" \
+            | grep -oE 'glibc-[0-9._]+\.x86_64\.xbps"' | tr -d '"' | head -n 1); \
         test -n "${GLIBC_PKG}"; \
         curl -fSL "https://repo-default.voidlinux.org/current/${GLIBC_PKG}" | tar --zstd -xf - -C /opt/glibc-compat; \
         curl -fSL "https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--musl--stable-2024.05-1.tar.xz" \

@@ -53,7 +53,7 @@ ifeq ($(INSIDE_CONTAINER),true)
     bazel-startup   = \
         --output_user_root=$(BAZEL_ROOT_BASE)/root_$(1) \
         --install_base=$(BAZEL_ROOT_BASE)/install_base_$(GUEST_OS)_$(OS_VER) \
-        $(BAZEL_ALPINE_FLAGS) \
+        $(if $(IS_ALPINE_OS),--server_javabase=/usr/lib/jvm/default-jvm) \
         --bazelrc=/workspace/harness/.bazelrc
 
     BAZEL_CMD_OPTS 	:= \
@@ -75,7 +75,7 @@ else
     bazel-startup   = \
         --output_user_root=$(BAZEL_ROOT_BASE)/root_$(1) \
         --install_base=$(BAZEL_ROOT_BASE)/install_base \
-        $(BAZEL_ALPINE_FLAGS) \
+        $(if $(IS_ALPINE_OS),--server_javabase=/usr/lib/jvm/default-jvm) \
         --bazelrc=$(CURDIR)/.bazelrc
 
     BAZEL_CMD_OPTS  := \

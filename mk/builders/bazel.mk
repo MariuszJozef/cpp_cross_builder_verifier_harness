@@ -47,10 +47,11 @@ IS_CLANG_CORTEXM    := $(and $(IS_CLANG),$(IS_CORTEXM))
 
 GCC_CROSS_PREFIX    := $(if $(IS_GCC_CORTEXM),arm-none-eabi,$(TARGET_TRIPLET))
 GCC_CROSS_LD        := $(firstword $(wildcard \
-                         /usr/$(GCC_CROSS_PREFIX)/bin/ld \
-                         /usr/local/$(GCC_CROSS_PREFIX)/bin/ld \
-                         $(if $(RISCV64_BOOTLIN_DIR),$(RISCV64_BOOTLIN_DIR)/bin/$(GCC_CROSS_PREFIX)-ld) \
-                         $(shell PATH="$(CLEAN_PATH)" command -v $(GCC_CROSS_PREFIX)-ld 2>/dev/null)))
+						/usr/$(GCC_CROSS_PREFIX)/bin/ld \
+						/usr/local/$(GCC_CROSS_PREFIX)/bin/ld \
+						$(if $(BOOTLIN_SYSROOT),$(BOOTLIN_ROOT)/bin/$(GCC_CROSS_PREFIX)-ld) \
+						$(if $(MUSLCC_ROOT),$(MUSLCC_ROOT)/bin/$(GCC_CROSS_PREFIX)-ld) \
+						$(shell PATH="$(CLEAN_PATH)" command -v $(GCC_CROSS_PREFIX)-ld 2>/dev/null)))
 
 # Isolate cross-compilers for Bazel's unix_cc_toolchain auto-configuration:
 # - Clang cross: wrapper script ensures builtin target sysroot/C++ headers are discovered during probing.
@@ -64,12 +65,12 @@ define ensure-cross-toolchain
 		chmod +x /tmp/clang-cross && ,\
 	$(if $(IS_GCC_CROSS),\
 		mkdir -p /tmp/bazel-gcc-cross-bin && \
-		ln -sf $(ABS_CC) /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)) && \
-		ln -sf $(ABS_CXX) /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)) && \
+		printf '#!/bin/sh\nexec $(ABS_CC) "$$@"\n' > /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)) && \
+		printf '#!/bin/sh\nexec $(ABS_CXX) "$$@"\n' > /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)) && \
+		chmod +x /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)) /tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)) && \
 		ln -sf $(GCC_CROSS_LD) /tmp/bazel-gcc-cross-bin/ld && \
 		ln -sf $(GCC_CROSS_LD) /tmp/bazel-gcc-cross-bin/ld.bfd && )))
 endef
-ensure-clang-cross-wrapper = $(ensure-cross-toolchain)
 
 EFFECTIVE_BAZEL_CC  := $(strip $(if $(IS_GCC_CORTEXM),/tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CXX)),\
 							$(if $(IS_GCC_CROSS),/tmp/bazel-gcc-cross-bin/$(notdir $(ABS_CC)),\
@@ -132,11 +133,10 @@ BAZEL_BUILD_FLAGS = $(BAZEL_CMD_OPTS) \
 BAZEL_RUN_FLAGS      	= $(BAZEL_BUILD_FLAGS) $(if $(QEMU_RUNNER),--run_under="$(QEMU_RUNNER)")
 BAZEL_TEST_FLAGS     	= $(BAZEL_RUN_FLAGS) --notest_verbose_timeout_warnings
 BAZEL_VALGRIND_FLAGS 	= $(BAZEL_BUILD_FLAGS) --run_under="$(VALGRIND) $(strip $(VALGRIND_FLAGS)) $(strip $(VALGRIND_OUT))"
-BAZEL_ALPINE_FLAGS   	:= $(if $(filter alpine,$(GUEST_OS)),--server_javabase=/usr/lib/jvm/default-jvm)
 
 # One of the possible values of SANITIZER except mem: none, asan, tsan; or instead of mem: mem_$(VALGRIND_TOOL)
-BAZEL_ROOT_SUFFIX 	:= $(ENV_CTX2)_$(COMPILER)_$(SANITIZER)$(if $(filter mem,$(SANITIZER)),_$(VALGRIND_TOOL))
-BAZEL_STARTUP 		:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
+BAZEL_ROOT_SUFFIX 		:= $(ENV_CTX2)_$(COMPILER)_$(SANITIZER)$(if $(filter mem,$(SANITIZER)),_$(VALGRIND_TOOL))
+BAZEL_STARTUP 			:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
 # Bazel startup options must go BEFORE build/run/test
 # Bazel command options must go AFTER build/run/test
 # 	bazel $(BAZEL_STARTUP) build <target> $(BAZEL_CMD_OPTS)
@@ -144,38 +144,38 @@ BAZEL_STARTUP 		:= $(call bazel-startup,$(BAZEL_ROOT_SUFFIX))
 # 	bazel $(BAZEL_STARTUP) test  <target> $(BAZEL_CMD_OPTS)
 .bazel-build:
 	$(banner-bazel-build)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) build //... $(BAZEL_BUILD_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run: host-build` and `.run: build, therefore avoid double build dependence
 .bazel-run:
 	$(banner-bazel-run)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_RUN_FLAGS); \
 	$(banner-status-sanitizer)
 
 .bazel-unit:
 	$(banner-bazel-unit)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_UNIT_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-integration:
 	$(banner-bazel-integration)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_INTEG_TARGET) $(BAZEL_TEST_FLAGS)
 
 .bazel-test:
 	$(banner-bazel-test)
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) test $(BAZEL_TEST_TARGET) $(BAZEL_TEST_FLAGS)
 
 # Do not depend on .bazel-build because `.host-run-memcheck: host-build` and `.run-memcheck: build`
 .memcheck-bazel:
-	@cd $(CPP_PROJECT_DIR) && $(ensure-clang-cross-wrapper) \
+	@cd $(CPP_PROJECT_DIR) && $(ensure-cross-toolchain) \
 	BAZEL_CC=$(EFFECTIVE_BAZEL_CC) BAZEL_CXX=$(EFFECTIVE_BAZEL_CXX) \
 	bazel $(BAZEL_STARTUP) run $(BAZEL_RUN_TARGET) $(BAZEL_VALGRIND_FLAGS)

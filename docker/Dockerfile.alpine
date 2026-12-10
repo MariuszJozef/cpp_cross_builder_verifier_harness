@@ -91,7 +91,9 @@ USER developer
 # ==============================================================================
 FROM light-builder-without-cross-compilers AS heavy-builder-with-cross-compilers
 USER root
-RUN apk update && apk add --no-cache \
+RUN set -e; \
+    apk update; \
+    apk add --no-cache \
         tar \
         xz \
         gcc-arm-none-eabi \
@@ -100,31 +102,23 @@ RUN apk update && apk add --no-cache \
         lld \
         qemu-aarch64 \
         qemu-arm \
-        qemu-riscv64 \
-    && for arch in aarch64-linux-musl armv7l-linux-musleabihf riscv64-linux-musl; do \
-        mkdir -p /opt/${arch}-cross && \
+        qemu-riscv64; \
+    for arch in aarch64-linux-musl armv7l-linux-musleabihf riscv64-linux-musl; do \
+        mkdir -p /opt/${arch}-cross; \
         curl -fSL "https://musl.cc/${arch}-cross.tgz" \
-            | tar -xz --strip-components=1 -C /opt/${arch}-cross && \
-        ln -sf /opt/${arch}-cross/bin/${arch}-* /usr/local/bin/ && \
-        for bin in /opt/${arch}-cross/bin/${arch}-*; do \
-            base=$(basename "$bin"); \
-            ln -sf "$bin" "/usr/local/bin/${base/-linux-musl/-buildroot-linux-musl}"; \
-        done; \
-    done \
-    && ln -sfn /opt/riscv64-linux-musl-cross/riscv64-linux-musl /usr/riscv64-linux-musl \
-    && ln -sfn /opt/riscv64-linux-musl-cross/riscv64-linux-musl /usr/local/riscv64-buildroot-linux-musl \
-    && ln -sf libc.so /usr/riscv64-linux-musl/lib/ld-musl-riscv64.so.1 \
-    && for arch in aarch64 arm riscv64; do \
+            | tar -xz --strip-components=1 -C /opt/${arch}-cross; \
+        ln -sf /opt/${arch}-cross/bin/${arch}-* /usr/local/bin/; \
+    done; \
+    for arch in aarch64 arm riscv64; do \
         ln -sf "/usr/bin/qemu-${arch}" "/usr/local/bin/qemu-${arch}-static"; \
-    done \
-   && printf 'void __stack_chk_fail(void); void __stack_chk_fail_local(void) { __stack_chk_fail(); }\n' \
-        | /opt/riscv64-linux-musl-cross/bin/riscv64-linux-musl-gcc -c -x c - -o /tmp/ssp.o \
-    && /opt/riscv64-linux-musl-cross/bin/riscv64-linux-musl-ar rcs \
-        /opt/riscv64-linux-musl-cross/riscv64-linux-musl/lib/libssp_nonshared.a /tmp/ssp.o \
-    && rm -f /tmp/ssp.o \
-    && rm -rf /var/cache/apk/*
+    done; \
+    printf 'void __stack_chk_fail(void); void __stack_chk_fail_local(void) { __stack_chk_fail(); }\n' \
+        | /opt/riscv64-linux-musl-cross/bin/riscv64-linux-musl-gcc -c -x c - -o /tmp/ssp.o; \
+    /opt/riscv64-linux-musl-cross/bin/riscv64-linux-musl-ar rcs \
+        /opt/riscv64-linux-musl-cross/riscv64-linux-musl/lib/libssp_nonshared.a /tmp/ssp.o; \
+    rm -f /tmp/ssp.o; \
+    rm -rf /var/cache/apk/*
 
-ENV LD_LIBRARY_PATH="/opt/glibc-compat/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 USER developer
 
 # ==========================================
