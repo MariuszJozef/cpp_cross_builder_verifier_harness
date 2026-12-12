@@ -70,6 +70,7 @@ endif
 
 CROSS_ARCHES        := aarch64 armhf riscv64 cortexm
 QEMU_CROSS_ARCHES	:= aarch64 armhf riscv64
+ALLOWED_ARCHES      ?= native $(CROSS_ARCHES)
 
 # Resolve effective target architecture from MAKECMDGOALS (for pre-execution CLI validation)
 # Loop a over CROSS_ARCHES; when e.g. MAKECMDGOALS is build-riscv64, filter matches %-$(a) for a = riscv64 --> ARCH
@@ -94,6 +95,13 @@ ifeq ($(ARCH),cortexm)
         $(warning *** [CLI WARNING] Bare-metal 'cortexm' (arm-none-eabi) has no OS kernel or POSIX runtime.)
         $(error [CLI ERROR] Runtime/test targets are unsupported for 'cortexm'. Only build targets ('guest-build-cortexm', 'build-cortexm') are allowed.)
     endif
+endif
+
+# Enforce per-project architecture restrictions (if ALLOWED_ARCHES is set in .harness.mk)
+ifeq ($(filter $(ARCH),$(ALLOWED_ARCHES)),)
+    $(warning *** [CLI WARNING] Project '$(notdir $(CPP_PROJECT_DIR))' only supports ARCH=[$(ALLOWED_ARCHES)], got ARCH='$(ARCH)'.)
+    $(warning *** [CLI WARNING] Try e.g. 'guest-build-$(firstword $(ALLOWED_ARCHES))'.)
+    $(error [CLI ERROR] Unsupported architecture '$(ARCH)' for this project)
 endif
 
 # Targets that require an active C++ target project in CPP_PROJECT_DIR

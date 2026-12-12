@@ -1,14 +1,9 @@
 # ==============================================================================
 # Generic Target Discovery & Binary Conventions (Zero Target Pollution)
 # ==============================================================================
-# Optional per-target override file if a project uses non-default binary/Bazel target names
--include $(CPP_PROJECT_DIR)/.harness.mk
-
 # Directory of C++ code under test:
 # - Inside container: mounted at /workspace/project
 # - On host: CLI override CPP_PROJECT_DIR=..., or symlink ./project_under_harness, or parent dir (submodule mode)
-CPP_PROJECT_NAME ?= $(notdir $(CPP_PROJECT_DIR))
-
 ifeq ($(INSIDE_CONTAINER),true)
     # Inside container: docker-compose bind-mounts the host repo here
     CPP_PROJECT_DIR ?= /workspace/project/$(CPP_PROJECT_NAME)
@@ -25,6 +20,13 @@ else
         # Mode 3 (CLI / wrapper script): user passed CPP_PROJECT_DIR=...; normalize to canonical path
         override CPP_PROJECT_DIR := $(realpath $(CPP_PROJECT_DIR))
     endif
+endif
+
+CPP_PROJECT_NAME ?= $(notdir $(patsubst %/,%,$(CPP_PROJECT_DIR)))
+
+# Optional per-target override file if a project uses non-default binary/Bazel target names or ALLOWED_ARCHES
+ifneq ($(CPP_PROJECT_DIR),)
+    -include $(CPP_PROJECT_DIR)/.harness.mk
 endif
 
 export CPP_PROJECT_DIR CPP_PROJECT_NAME

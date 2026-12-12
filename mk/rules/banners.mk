@@ -33,16 +33,35 @@ SANITIZER_DISPLAY_STATUS = $(strip \
     $(if $(IS_TSAN),TSan [$(strip $(SANITIZER_FLAGS))],\
     $(if $(IS_VALGRIND),Valgrind [none],none))))
 
+SYNOPSIS_BUILD_SYSTEM = $(subst cmake,CMAKE,$(subst bazel,BAZEL,$(BUILD_SYSTEM)))
+SYNOPSIS_GOALS        = $(or $(MAKECMDGOALS),$(.DEFAULT_GOAL))
+# SYNOPSIS_TRIPLET      := $(or $(TARGET_TRIPLET),$(shell $(firstword $(CXX)) -dumpmachine 2>/dev/null))
+
+SYNOPSIS_CXX = $(strip $(notdir $(firstword $(CXX))) $(filter --target=%,$(CXX)))
+
 define banner-synopsis
-    echo "Build & Execute Context:      $(EXECUTION_LANDSCAPE)"; \
-    echo "Toolchain & Target Arch:      $(BUILD_SYSTEM) [$(COMPILER) C++$(CPP_VER) $(BUILD_TYPE)] -> $(RUN_ARCH) ($(firstword $(CXX)))"; \
-    echo "Optimisation Level:           $(strip $(OPT_FLAGS))"; \
-    echo "Warnings (C & C++):           $(strip $(WARN_COMMON))"; \
-    echo "Warnings (C++ Only):          $(strip $(WARN_CXX_ONLY))"; \
-    echo "Active Sanitizer Flags:       $(SANITIZER_DISPLAY_STATUS)"; \
+    echo "================================================================="; \
     echo "Project Under Harness:        $(call relativize-tildeify,$(CPP_PROJECT_DIR))"; \
-    echo ""
+    echo "Execute Context:              $(EXECUTION_LANDSCAPE)"; \
+    echo "Build System & Goal(s):       $(SYNOPSIS_BUILD_SYSTEM) & $(SYNOPSIS_GOALS)"; \
+    echo "Architecture & Toolchain:     $(RUN_ARCH) & $(SYNOPSIS_CXX) C++$(CPP_VER)"; \
+    echo "Optimisation:                 $(BUILD_TYPE) $(strip $(OPT_FLAGS))"; \
+    echo "Active Sanitizer Flags:       $(SANITIZER_DISPLAY_STATUS)"; \
+    echo "================================================================="
 endef
+# define banner-synopsis
+#     echo "================================================================="; \
+#     echo "Build & Execute Context:      $(EXECUTION_LANDSCAPE)"; \
+#     echo "Build System & Goal(s):       $(SYNOPSIS_BUILD_SYSTEM) $(SYNOPSIS_GOALS)"; \
+#     echo "Architecture:                 $(RUN_ARCH) ($(SYNOPSIS_TRIPLET))"; \
+#     echo "Toolchain:                    $(notdir $(firstword $(CXX))) C++$(CPP_VER) $(BUILD_TYPE)"; \
+#     echo "Optimisation Level:           $(strip $(OPT_FLAGS))"; \
+#     echo "Warnings (C & C++):           $(strip $(WARN_COMMON))"; \
+#     echo "Warnings (C++ Only):          $(strip $(WARN_CXX_ONLY))"; \
+#     echo "Active Sanitizer Flags:       $(SANITIZER_DISPLAY_STATUS)"; \
+#     echo "Project Under Harness:        $(call relativize-tildeify,$(CPP_PROJECT_DIR))"; \
+#     echo "================================================================="
+# endef
 
 TARGETS_HOT_RUN := \
     host-run host-unit host-integration host-test \
