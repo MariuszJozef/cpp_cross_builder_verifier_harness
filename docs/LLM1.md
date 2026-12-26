@@ -54,7 +54,7 @@
 
 ### 1. Repository Topology
 * **Harness Engine:** `~/Kod/Cpp/cpp_cross_builder_verifier_harness/`
-* **Target Demo Suite:** `~/Kod/Cpp/mere_cpp_demo/`
+* **Target Demo Suite:** `~/Kod/Cpp/cpp_demos_for_harness/`
   * `baremetal_cortexm/` — C++20 bare-metal firmware for ARM Cortex-M4 (`arm-none-eabi`), custom `.isr_vector` table, `.init_array` static ctor loop, RAII `CriticalSection`, SysTick timer, MMIO GPIO, and custom `linker.ld` (build-only; no QEMU user-mode execution).
   * `alpine_musl/` — C++20 POSIX/musl demo (`uname`, `clock_gettime`, `std::jthread` thread pool, `std::filesystem` roundtrip check). Compiles & runs on `x86_64`, `aarch64`, `armhf`, `riscv64` via musl toolchains.
   * `cross_linux/` — C++20 Linux kernel/glibc demo (`epoll`, `timerfd`, `eventfd`, RAII `FdGuard`, `gnu_get_libc_version`, `execinfo` backtrace). Compiles & runs on `x86_64`, `aarch64`, `armhf`, `riscv64` via glibc toolchains + QEMU.

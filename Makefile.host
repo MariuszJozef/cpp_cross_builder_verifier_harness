@@ -281,10 +281,10 @@ $(GUEST_ARCH_TEST_TARGETS): guest-test-%: | .synopsis
 
 .PHONY: symlink-project
 
-# Capture the extra positional CLI argument passed after 'symlink-project' (e.g., '2' or '../mere_cpp_demo/baremetal_cortexm')
+# Capture the extra positional CLI argument passed after 'symlink-project' (e.g., '2' or '../cpp_demos_for_harness/baremetal_cortexm')
 SYMLINK_ARG := $(firstword $(filter-out symlink-project,$(MAKECMDGOALS)))
 
-# Tell Make not to complain "No rule to make target '2'" or "'../mere_cpp_demo/...'"
+# Tell Make not to complain "No rule to make target '2'" or "'../cpp_demos_for_harness/...'"
 ifneq ($(filter symlink-project,$(MAKECMDGOALS)),)
     ifneq ($(SYMLINK_ARG),)
 $(SYMLINK_ARG):

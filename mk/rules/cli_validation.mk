@@ -97,11 +97,15 @@ ifeq ($(ARCH),cortexm)
     endif
 endif
 
-# Enforce per-project architecture restrictions (if ALLOWED_ARCHES is set in .harness.mk)
-ifeq ($(filter $(ARCH),$(ALLOWED_ARCHES)),)
-    $(warning *** [CLI WARNING] Project '$(notdir $(CPP_PROJECT_DIR))' only supports ARCH=[$(ALLOWED_ARCHES)], got ARCH='$(ARCH)'.)
-    $(warning *** [CLI WARNING] Try e.g. 'guest-build-$(firstword $(ALLOWED_ARCHES))'.)
-    $(error [CLI ERROR] Unsupported architecture '$(ARCH)' for this project)
+NON_UTILITY_GOALS := $(filter-out help clean% symlink-project bootstrap,$(MAKECMDGOALS))
+# This should trigger only when buildable goals are requested, but let through all utility goals.
+ifneq ($(NON_UTILITY_GOALS),)
+    # Enforce per-project architecture restrictions (if ALLOWED_ARCHES is set in .harness.mk)
+    ifeq ($(filter $(ARCH),$(ALLOWED_ARCHES)),)
+        $(warning *** [CLI WARNING] Project '$(notdir $(CPP_PROJECT_DIR))' only supports ARCH=[$(ALLOWED_ARCHES)], got ARCH='$(ARCH)'.)
+        $(warning *** [CLI WARNING] Try e.g. 'guest-build-$(firstword $(ALLOWED_ARCHES))'.)
+        $(error [CLI ERROR] Unsupported architecture '$(ARCH)' for this project)
+    endif
 endif
 
 # Targets that require an active C++ target project in CPP_PROJECT_DIR

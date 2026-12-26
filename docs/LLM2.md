@@ -31,7 +31,7 @@
   * `mk/rules/{utils.mk,cli_validation.mk,layout.mk,orchestration.mk,common.mk,banners.mk}`
   * `mk/builders/{flags.mk,cmake.mk,bazel.mk,analyser.mk}`
   * `mk/verification/{verify.mk,verify_engine.mk,verify_suites.mk,verify_summary.mk}`
-* **Target Demo Suite (`~/Kod/Cpp/mere_cpp_demo/`):**
+* **Target Demo Suite (`~/Kod/Cpp/cpp_demos_for_harness/`):**
   1. `baremetal_cortexm/` — C++20 bare-metal firmware for ARM Cortex-M4 (`arm-none-eabi`), custom `.isr_vector` table (`const`), `.init_array` static ctor loop, RAII `CriticalSection`, SysTick timer, MMIO GPIO, weak Newlib syscall stubs, `std::__glibcxx_assert_fail`, and custom `linker.ld` (`PROVIDE(end = .);`, `.ARM.exidx`). **Verified 100% green across all 6 OS environments (`alpine:latest`, `void:musl`, `void:glibc`, `ubuntu:24.04`, `fedora:42`, `arch:latest`) × `cmake`/`bazel` × `gcc`/`clang` × `debug`/`release`.**
   2. `linux_aarch64_armhf_riscv64/` — C++20 Linux kernel/glibc demo (`epoll`, `timerfd`, `eventfd`, RAII `FdGuard`, `gnu_get_libc_version`, `execinfo` backtrace). Compiles & runs on `x86_64`, `aarch64`, `armhf`, `riscv64` via `glibc` cross-toolchains + QEMU (`ubuntu:24.04`, `void:glibc`).
   3. `linux_musl_vs_glibc/` — Unified C++20 Linux demo adapting via `#if defined(__GLIBC__)` (`gnu_get_libc_version` + `execinfo` backtrace on `glibc` vs strict POSIX fallback on `musl`), `CLOCK_MONOTONIC` timer, and `std::filesystem` roundtrip check. Runs across `x86_64`, `aarch64`, `armhf`, `riscv64` on both `musl` and `glibc`.
